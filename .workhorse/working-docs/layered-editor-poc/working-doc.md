@@ -252,7 +252,7 @@ The core is the source of truth; CodeMirror is a view of the core's projection.
 
 ### Persistence location
 
-The core produces and consumes the operation log but does no storage itself, so it stays usable anywhere. The front end stores the log in the browser's local storage (IndexedDB), appending as operations happen, which is what makes a reload harmless.
+The core produces and consumes the operation log but does no storage itself, so it stays usable anywhere. The front end stores the log in the browser's IndexedDB, appending as operations happen, which is what makes a reload harmless.
 
 ### Anchoring
 
