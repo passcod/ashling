@@ -4,7 +4,7 @@ status: draft
 
 # Layered editor proof of concept
 
-The smallest editor that demonstrates the core idea from the design notes: a document whose visible text is the composition of named, overlapping, non-destructive range layers, where the author's own edits are layers too.
+The smallest editor that demonstrates the core idea from the [design notes](../../../docs/design-notes.md): a document whose visible text is the composition of named, overlapping, non-destructive range layers, where the author's own edits are layers too.
 
 ## The idea being proven
 
