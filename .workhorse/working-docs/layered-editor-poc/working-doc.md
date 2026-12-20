@@ -137,6 +137,10 @@ What a fork can change decomposes into two things. Beyond leaving a layer out an
 ### Reverting one area
 
 - From any transformation area, the author can revert it: this makes a new area in the active layer (starting a new transformation layer if the active one is a classification layer) whose input is the area's current output and whose output is its original input.
+- Reverting is an edit, so it is only possible where editing is: on the active branch at its top, with the document wholly computable.
+- For an area further down the stack, what is reverted depends on what overlaps it:
+  - where the area is wholly free, the whole area is reverted;
+  - where it is partly overlapped, only its free spans are reverted, the parts of it still visible at the top. The overlapped spans, and whatever was written over them, are left as they are.
 - The original area is unchanged and still shows in history; the revert area records which area it reverts.
 - Reverting is distinct from toggling a layer's effect: toggling is a view, reverting is an edit.
 
@@ -185,7 +189,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q18. Overrides when a layer's state changes.** Decided: an override would keep its state, but per-area overrides are out of the proof of concept.
 - [x] **Q19. When typing starts a new layer.** Decided: over a classification layer, when the author asks, and after an hour without edits; a page load has no effect (see [Editing](#editing)).
 - [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
-- [ ] **Q21. Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
+- [x] **Q21. Reverting when later edits overlap.** Decided: reverting happens only at the top of the active branch, and reverts an area's free spans: the whole area when it is wholly free, only the visible part when it is partly overlapped (see [Reverting one area](#reverting-one-area)).
 - [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
