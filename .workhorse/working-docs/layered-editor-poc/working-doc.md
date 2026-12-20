@@ -90,7 +90,7 @@ Viewing a layer off isn't held up by some unrelated passage whose result can't b
 
 ### Building on a branch
 
-What a fork can change decomposes into two things.
+What a fork can change decomposes into two things. Beyond leaving a layer out and typing into the top layer, none of this can be done in the proof of concept: there is no interface for it. The model must not rule it out.
 
 - **Stacking layers.** On top of a branch, the author can add new layers, and can also try to apply an existing layer taken from anywhere in the tree, in any order, as long as the document remains computable.
   - Applying an existing layer re-anchors its areas in the branch's text. Where spans don't apply cleanly, the author is shown which, and chooses for each which version to keep, or edits either to make it work.
@@ -154,6 +154,7 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - Revision coverage as a feature: a coverage pass is representable as a classification layer, which is enough to show the mechanism fits.
 - Staleness ("changed since reviewed"), annotations and notes, relationships between passages, scene/chapter identities and moving them.
 - Prose-only filtering of commentary (hiding classified text from the view and export). See open questions.
+- Applying existing layers from elsewhere in the tree, and editing a layer's contents directly (see [Building on a branch](#building-on-a-branch)): possible in the model, with no interface for them.
 - Formatting, export formats beyond plain text, project export with metadata, mobile polish.
 
 ## Open questions
@@ -188,8 +189,8 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
 - [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
 - [x] **Q28. Forks that leave conflicts out.** Decided: not a separate thing. Every fork's replay stops where the document ceases to be computable, and forks are in (Q12).
-- [ ] **Q29. Building on a branch in the proof of concept.** Applying existing layers from elsewhere in the tree, with per-span choice or editing where they don't apply cleanly, and editing a layer's contents directly: in the proof of concept, or later? Leaving a layer out and reopening the top layer for typing are already in.
-- [ ] **Q30. Choosing between versions of a span.** When an applied layer's span doesn't apply cleanly and the author picks the branch's version, is that span dropped from the applied layer (its copy is edited), or kept and marked as not applied? The first keeps the rule that a branch is wholly computable without exceptions; the second keeps more of what the layer was.
+- [x] **Q29. Building on a branch in the proof of concept.** Decided: possible in the model, or at least not ruled out by it, but with no interface to do it.
+- [ ] **Q30. Choosing between versions of a span.** For later, since Q29 leaves it out of the proof of concept. When an applied layer's span doesn't apply cleanly and the author picks the branch's version, is that span dropped from the applied layer (its copy is edited), or kept and marked as not applied? The first keeps the rule that a branch is wholly computable without exceptions; the second keeps more of what the layer was.
 
 ## Implementation options
 
