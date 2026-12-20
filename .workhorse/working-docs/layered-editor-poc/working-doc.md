@@ -70,7 +70,7 @@ Viewing a layer off must not be blocked just because some unrelated passage can'
 - Turning a layer off for viewing creates a temporary fork in the background: the stack without that layer, with everything above replayed onto it.
 - Unlike a real fork, replay doesn't stop at the first conflict. It works at the granularity of [dependencies](#dependencies-between-layers), down to the character: wherever the turned-off layer's areas are free, the text is carried up identically and shown fully replayed. Where they are overlapped, that span stops at the last layer that replayed cleanly there, and is marked as such.
 - So the author can inspect an edit several layers down even though some other passage depends on the layer in a way that can't be untangled.
-- More efficiently, only the part of the document in the viewport is replayed, as needed. Scrolling into an overlapped span fades its text away to show the conflict instead.
+- An overlapped span shows with its text faded away, showing the conflict instead, wherever it is; scrolling to one is when the author meets it.
 - Leaving the preview discards the temporary fork; nothing about the active branch has changed.
 
 ### Forks
@@ -156,7 +156,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q8. Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
 - [ ] **Q9. Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
 - [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the opacity picture gives, down to the character.
-- [ ] **Q11. Viewport-scoped replay.** Is replaying only the viewport an implementation detail to keep previews fast, or does it show? Scrolling a conflict into view fading the text is visible behaviour; the computation behind it need not be.
+- [x] **Q11. Viewport-scoped replay.** Decided: an implementation detail. Replay is independent span by span, so replaying only what is in view gives the same result as replaying everything (see [Projection](#projection)).
 - [ ] **Q12. Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether general forks, which can stop at a conflict and leave layers behind, are in too, or a follow-up. Without them, a layer with dependants above it can be previewed off but never edited off.
 - [ ] **Q13. Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
 - [ ] **Q14. After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
@@ -194,6 +194,8 @@ Branches share everything below their fork point, so the tree is naturally a per
 ### Projection
 
 The visible text is a function of the layers and their states, computed by walking the stack. Markings are a second output of the same walk (ranges in the projected text, plus zero-width positions for empty outputs). Export uses the same walk with markings discarded.
+
+Previews can replay only the part of the document in view, as it scrolls: since each span replays independently, the result is the same as replaying the whole document, just cheaper.
 
 ### Persistence
 
