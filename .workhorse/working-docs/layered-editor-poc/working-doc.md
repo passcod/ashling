@@ -42,7 +42,8 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 
 - Layers form an ordered stack. Each layer transforms the output of the layers below it, in their current states, and its areas are anchored in that text.
 - "The input as seen by this layer" is therefore the projection of everything beneath it.
-- New layers go on top. Moving a layer elsewhere in the stack isn't meaningful enough to build for the proof of concept, but nothing in the model should rule it out; it would likely be a [fork](#forks) in which the layer is inserted at a lower point and the rest replayed.
+- The top of the stack is the active layer, and it is the only layer that can be added to: anything below has layers anchored in its output.
+- New layers go on top, becoming the active layer. Moving a layer elsewhere in the stack isn't meaningful enough to build for the proof of concept, but nothing in the model should rule it out; it would likely be a [fork](#forks) in which the layer is inserted at a lower point and the rest replayed.
 
 ### Dependencies between layers
 
@@ -100,7 +101,7 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 
 ### Edit sessions
 
-- There is always a current edit session; the author's typing goes into it.
+- The author's typing goes into the current edit session, which is the active layer. If the active layer is anything else, such as a manual layer just created, typing starts a new edit session on top of it.
 - The author can start a new session at any point, optionally naming it. Otherwise sessions get a timestamp label.
 - An edit session layer is an ordinary transformation layer: it can be put in any of the four states, so the author can see "what did I change this morning" in context, or preview the document without it.
 - Grouping typing into areas follows from areas in a layer never touching: an edit that touches or falls inside an area of the current session extends that area, and an edit with at least one untouched character between it and any other area is a new one. Timing and cursor movement don't matter, only position.
@@ -170,7 +171,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
 - [x] **Q25. Merging in manual layers.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
 - [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
-- [ ] **Q27. Which layer is active.** Is the active layer always the top of the stack? That seems to follow from areas being anchored in the text below them: adding to a layer that has something on top would change that layer's input. If so, adding a manual layer puts it on top as the active layer, and typing after that starts a new edit session above it rather than continuing the one beneath.
+- [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
 
 ## Implementation options
 
