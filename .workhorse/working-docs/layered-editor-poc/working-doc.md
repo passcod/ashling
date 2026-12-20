@@ -236,5 +236,6 @@ A local append-only log of operations (layer created, area added, state changed)
 - A layer of typed edits in state 0 shows the document as it was before that layer; in state 2 it marks every change made in it.
 - Reverting a replacement restores the original wording as a new area in the active layer, with the original area still in history.
 - Reverting a revert restores the replacement.
+- Reverting an area that a later layer partly overlaps reverts only its free spans, and leaves the later layer's text untouched.
 - Export with every combination of markings on and off is byte-identical; export follows effect states.
 - Reloading the page restores the document, layers and states exactly.
