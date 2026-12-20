@@ -19,27 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      # Cargo refuses to run on a workspace with no members; drop this guard
-      # once the first crate lands.
-      - name: Check for crates
-        id: crates
-        run: echo "present=${{ hashFiles('crates/*/Cargo.toml') != '' }}" >> "$GITHUB_OUTPUT"
       - name: Configure toolchain
-        if: steps.crates.outputs.present == 'true'
         run: |
           rustup toolchain install --profile minimal --no-self-update stable
           rustup default stable
           rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@v2
-        if: steps.crates.outputs.present == 'true'
         with:
           shared-key: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo fmt
-        if: steps.crates.outputs.present == 'true'
         run: cargo fmt --all --check
       - name: cargo clippy
-        if: steps.crates.outputs.present == 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
@@ -47,23 +38,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Check for crates
-        id: crates
-        run: echo "present=${{ hashFiles('crates/*/Cargo.toml') != '' }}" >> "$GITHUB_OUTPUT"
       - name: Configure toolchain
-        if: steps.crates.outputs.present == 'true'
         run: |
           rustup toolchain install --profile minimal --no-self-update stable
           rustup default stable
       - uses: Swatinem/rust-cache@v2
-        if: steps.crates.outputs.present == 'true'
         with:
           shared-key: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # --all-targets --locked compiles every target (so it also covers a plain
       # build) and asserts Cargo.lock is in sync.
       - name: cargo test
-        if: steps.crates.outputs.present == 'true'
         run: cargo test --workspace --all-targets --locked
 
   rust-pass:
