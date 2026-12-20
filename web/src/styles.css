@@ -58,6 +58,7 @@ select {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 .bar {
@@ -312,4 +313,101 @@ select {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+
+.panel-toggle {
+  display: none;
+}
+
+/* Narrow screens: the text and the panel each take the full width, side by side, and slide. */
+@media (max-width: 760px) {
+  .bar {
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .bar h1 {
+    margin-right: 0.2rem;
+  }
+
+  .bar button {
+    padding: 0.25em 0.55em;
+  }
+
+  .wide {
+    display: none;
+  }
+
+  .panel-toggle {
+    display: inline-block;
+  }
+
+  .preview-banner {
+    flex-wrap: wrap;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .preview-banner span {
+    flex-basis: 100%;
+  }
+
+  .workspace {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+
+  .editor,
+  .panel {
+    position: absolute;
+    inset: 0;
+    border: none;
+    transition: transform 0.25s ease;
+  }
+
+  .panel {
+    transform: translateX(100%);
+  }
+
+  .workspace.panel-open .editor {
+    transform: translateX(-100%);
+  }
+
+  .workspace.panel-open .panel {
+    transform: none;
+  }
+
+  .editor .cm-content {
+    padding: 1rem;
+  }
+
+  /* At 16px and up, mobile browsers don't zoom in when a field takes focus. */
+  input,
+  select {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .bar {
+    padding: 0.4rem;
+  }
+
+  .bar h1 {
+    display: none;
+  }
+
+  .bar button {
+    font-size: 14px;
+    padding: 0.25em 0.45em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor,
+  .panel {
+    transition: none;
+  }
 }

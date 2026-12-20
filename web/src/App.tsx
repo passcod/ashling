@@ -45,6 +45,10 @@ function stateLabel(layer: LayerView): string {
     : `state ${layer.applied ? (layer.shown ? 2 : 3) : layer.shown ? 1 : 0}`;
 }
 
+const NARROW = "(max-width: 760px)";
+/** How far a horizontal swipe must travel to move the panel, in CSS pixels. */
+const SWIPE = 60;
+
 type NewKind = "transformation" | "fixed" | "floating";
 
 export function App(props: { session: Session }) {
@@ -54,8 +58,11 @@ export function App(props: { session: Session }) {
   const [replacement, setReplacement] = createSignal("");
   const [newKind, setNewKind] = createSignal<NewKind>("transformation");
   const [newName, setNewName] = createSignal("");
+  const [narrow, setNarrow] = createSignal(false);
+  const [panelOpen, setPanelOpen] = createSignal(false);
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
+  let workspace: HTMLElement | undefined;
 
   const layerById = createMemo(() => new Map(view().layers.map((l) => [l.id, l])));
   const active = createMemo(() => view().layers.find((l) => l.active));
@@ -73,7 +80,7 @@ export function App(props: { session: Session }) {
     const refusal = props.session.run(action);
     setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
     refresh();
-    editor?.focus();
+    if (!narrow()) editor?.focus();
   };
 
   const describe = (mark: Mark): string => {
@@ -113,8 +120,37 @@ export function App(props: { session: Session }) {
       describe,
     });
     editor.sync(view());
-    editor.focus();
-    return () => editor?.destroy();
+
+    const query = matchMedia(NARROW);
+    const onQuery = () => setNarrow(query.matches);
+    onQuery();
+    query.addEventListener("change", onQuery);
+    if (!query.matches) editor.focus();
+
+    // On narrow touch screens, swiping left shows the panel and swiping right hides it.
+    let start: { x: number; y: number } | undefined;
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      start = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : undefined;
+    };
+    const onEnd = (e: TouchEvent) => {
+      const t = e.changedTouches[0];
+      if (!start || !t || !query.matches) return;
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      start = undefined;
+      if (Math.abs(dx) < SWIPE || Math.abs(dx) < 2 * Math.abs(dy)) return;
+      setPanelOpen(dx < 0);
+    };
+    workspace!.addEventListener("touchstart", onStart, { passive: true });
+    workspace!.addEventListener("touchend", onEnd, { passive: true });
+
+    return () => {
+      query.removeEventListener("change", onQuery);
+      workspace?.removeEventListener("touchstart", onStart);
+      workspace?.removeEventListener("touchend", onEnd);
+      editor?.destroy();
+    };
   });
 
   const startLayer = (event: SubmitEvent) => {
@@ -162,11 +198,18 @@ export function App(props: { session: Session }) {
           Redo
         </button>
         <button disabled={view().hidden.length > 0} onClick={exportText}>
-          Export text
+          Export<span class="wide"> text</span>
         </button>
         <span class="spacer" />
         <button class="quiet" onClick={clear}>
-          New document
+          New<span class="wide"> document</span>
+        </button>
+        <button
+          class="panel-toggle"
+          aria-expanded={panelOpen() ? "true" : "false"}
+          onClick={() => setPanelOpen((open) => !open)}
+        >
+          {panelOpen() ? "Text" : "Layers"}
         </button>
       </header>
       <Show when={preview()}>
@@ -188,9 +231,9 @@ export function App(props: { session: Session }) {
           {message()}
         </div>
       </Show>
-      <main class="workspace">
-        <div class="editor" ref={(el) => (host = el)} />
-        <aside class="panel">
+      <main class={["workspace", { "panel-open": panelOpen() }]} ref={(el) => (workspace = el)}>
+        <div class="editor" ref={(el) => (host = el)} inert={narrow() && panelOpen()} />
+        <aside class="panel" inert={narrow() && !panelOpen()}>
           <section>
             <h2>Selection</h2>
             <Show
