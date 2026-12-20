@@ -24,6 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Spec style
-        run: etc/ci/check-spec-style.sh
+        run: .github/scripts/check-spec-style.sh
       - name: Code citations resolve
-        run: etc/ci/check-spec-citations.sh
+        run: .github/scripts/check-spec-citations.sh

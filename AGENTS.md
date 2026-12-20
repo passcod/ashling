@@ -21,7 +21,7 @@
 - Use the newer `foo.rs` / `foo/sub.rs` style of modules.
 - When writing parsers, unless very trivial, implement them using winnow.
 - To silence a warning, use `#[expect(..., reason = "...")]` instead of `#[allow(...)]`.
-- Run `cargo clippy --workspace --all-targets`, `cargo fmt --all`, `etc/ci/check-spec-style.sh` and `etc/ci/check-spec-citations.sh` before finishing an edit round.
+- Run `cargo clippy --workspace --all-targets`, `cargo fmt --all`, `.github/scripts/check-spec-style.sh` and `.github/scripts/check-spec-citations.sh` before finishing an edit round.
 - Also run these *before* starting any work, and fix anything outstanding. Having everything clean avoids having to evaluate whether a clippy warning was introduced before a work's changes or not.
 - Specs in `.workhorse/specs/` must describe **what** the system requires, not **how** the code achieves it. Keep tool names, exact command lines, syscall names, internal API details, env var names used only by the implementation, and similar out of spec text. Acceptable: interface contracts (config file paths, file formats, wire shapes, CLI-visible names) that external actors or other components depend on. When in doubt, ask whether someone re-implementing the feature from scratch would be constrained to the same choice; if not, it is an implementation detail.
 - When adding or changing features, or when fixing bugs, first change the spec in `.workhorse/specs/`, then implement, then add tests whenever possible.
@@ -29,7 +29,7 @@
 - Citation placement: unless the requirement genuinely applies to the entire type/method/etc, put each `// spec:` citation immediately before the specific code that implements it, at the statement or variant level, not at the top of an enclosing item block. When several requirements are implemented in one block, put each citation inside the block directly before its corresponding method or code.
 - If an implementation is a stub that doesn't yet do what the spec requires (no-op body, placeholder return, silent discard), mark the function body with `todo!()` so the incompleteness panics loudly rather than silently misbehaving.
 - The Workhorse framework files (`.agents/` and the `.claude/skills` symlink) are installed locally and gitignored: never commit them. If they're missing, ask the user to install them.
-- `etc/ci/` holds checks enforcing some of the above. If one fires, fix the code or justify the exception in the script's allowlist with a comment; do not widen the pattern.
+- `.github/scripts/` holds checks enforcing some of the above. If one fires, fix the code or justify the exception in the script's allowlist with a comment; do not widen the pattern.
 </llm-rules>
 
 <!-- BEGIN:workhorse 0.8.28 -->
