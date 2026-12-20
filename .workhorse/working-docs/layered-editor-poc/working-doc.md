@@ -64,7 +64,9 @@ To picture it, lay each layer out as a strip running from the beginning of the d
 - An area that is free in some spans and overlapped in others toggles in all of them; its result is computable in the free spans and not in the overlapped ones. The area itself stays whole in its layer.
 - Where the result is computable, the text above carries up identically. Where it isn't, that span stops at the last layer that replayed cleanly there, and shows the conflict.
 - **For viewing**, a toggle shows its result, wholly or partly computed, as a read-only [preview](#previewing-down-the-stack).
-- **For editing**, turning a layer off makes a new branch without it, with everything above replayed: a [fork](#forks) that leaves the layer out. When the result is wholly computable, the branch has every layer above; when it is only partly computable, the fork keeps what replays cleanly. The new branch becomes active and the author carries on writing in it.
+- The document can only be edited when it is wholly computable. A partly computable result is only ever a read-only preview.
+- **For editing**, when the result is wholly computable, turning a layer off makes a new branch without it, with every layer above replayed: a [fork](#forks) that leaves the layer out. The new branch becomes active and the author carries on writing in it.
+- When the result is only partly computable, there is nothing to edit. The way to edit without the layer is a [fork](#forks) that also leaves out whatever can't be replayed, which gives a wholly computable branch.
 - There is no turning it back on in that branch: the layer doesn't exist there. The original branch still has it, and switching back to it is how the author gets it back.
 - Markings can always be toggled, since they never change the text.
 
@@ -87,7 +89,7 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 - One branch is active at a time: it is what the editor shows, where edits go, and what is exported. The author can switch between branches.
 - Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
 - Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
-- Turning a layer off for editing is a fork that leaves the layer out. When its result is wholly computable, nothing conflicts and the fork has every layer above; otherwise the fork keeps everything that replays cleanly, and the author carries on from there.
+- Turning a layer off for editing is a fork that leaves the layer out, where nothing conflicts and the fork has every layer above. Where something conflicts, the fork leaves that out too, keeping what replays cleanly, so that the branch is wholly computable and can be edited.
 
 ### Effect and markings
 
@@ -162,7 +164,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q9. Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
 - [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the overlaps give, down to the character.
 - [x] **Q11. Viewport-scoped replay.** Decided: an implementation detail. Replay is independent span by span, so replaying only what is in view gives the same result as replaying everything (see [Projection](#projection)).
-- [ ] **Q12. Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether editing on a partly computable result, where the fork leaves conflicting layers behind, is in too, or whether for now editing a layer off needs a wholly computable result. Without it, a layer with something overlapping it can be previewed off but not edited off.
+- [x] **Q12. Forks in the proof of concept.** Decided: turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. A document that isn't wholly computable can't be edited, ever (see [Toggling](#toggling)).
 - [ ] **Q13. Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
 - [ ] **Q14. After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
 - [ ] **Q15. What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
@@ -178,6 +180,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q25. Merging in layers made by declaring areas.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
 - [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
 - [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
+- [ ] **Q28. Forks that leave conflicts out.** Are forks that leave out what can't be replayed in the proof of concept, or a follow-up? Without them, a layer with something overlapping it can be previewed off but never edited off. How much they leave out depends on Q13 and Q14.
 
 ## Implementation options
 
