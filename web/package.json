@@ -19,8 +19,6 @@
     "solid-js": "2.0.6"
   },
   "devDependencies": {
-    "@babel/core": "7.29.21",
-    "@solidjs/babel-plugin": "2.0.5",
     "@solidjs/vite-plugin": "3.0.1",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
