@@ -1,0 +1,8 @@
+/target
+TODO.txt
+*.log
+
+# Workhorse framework files, installed locally and not committed.
+/.agents/
+/.claude/skills
+/.claude/settings.local.json
