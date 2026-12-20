@@ -109,6 +109,12 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
   - "Ma[deleine] had a [small] lamb": the first area grows to input "ry", output "deleine", not two areas "Ma[d][eleine]"; "small" is a new area, since untouched text separates it.
   - "Ma[deleine] had a [small] [sheep]": "sheep" is a third area, because the space between it and "small" was never edited. Had the author erased and retyped that space, it would be one area, "[small sheep]", with input "little lamb".
 
+### Edit history within a layer
+
+- A layer's areas are the net result of the edits that made it. Within the active layer, the individual edits are kept as a history, so the author has ordinary undo and redo while working, without that history being made of areas.
+- Undo and redo act on the active layer only. Undoing everything in it leaves it empty; changing anything beneath it is a matter for reverting, toggling or forking, not undo.
+- Once another layer is stacked on top, the history could be discarded, leaving only the areas, or kept. Keeping it might matter for replay: an area that conflicts as a whole might replay partly when taken edit by edit.
+
 ### Reverting one area
 
 - From any transformation area, the author can revert it: this makes a new area in the current edit session whose input is the area's current output and whose output is its original input.
@@ -163,6 +169,8 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
 - [x] **Q25. Merging in manual layers.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
+- [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
+- [ ] **Q27. Which layer is active.** Is the active layer always the top of the stack? That seems to follow from areas being anchored in the text below them: adding to a layer that has something on top would change that layer's input. If so, adding a manual layer puts it on top as the active layer, and typing after that starts a new edit session above it rather than continuing the one beneath.
 
 ## Implementation options
 
