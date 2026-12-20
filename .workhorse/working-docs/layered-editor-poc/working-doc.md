@@ -81,7 +81,7 @@ Viewing a layer off isn't held up by some unrelated passage whose result can't b
 
 ### Forks
 
-- A fork takes the stack at a point, changes it there (most simply: leaves a layer out), then replays the layers above in order, re-anchoring their areas in the new text, and stops where the document ceases to be computable. The branch it makes is therefore always wholly computable and editable.
+- A fork takes the stack at a point, changes it there (most simply: leaves a layer out), then replays the layers above in order, re-anchoring their areas in the new text, and stops where the document ceases to be computable: at the first layer that can't be wholly replayed, which is left out with everything above it. The branch it makes is therefore always wholly computable and editable.
 - The original stack is left intact; the fork becomes a branch of it. Forking repeatedly gives a tree of stacks, which is an undo/redo tree for the layers themselves.
 - One branch is active at a time: it is what the editor shows, where edits go, and what is exported. The author can switch between branches.
 - Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
@@ -162,7 +162,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the overlaps give, down to the character.
 - [x] **Q11. Viewport-scoped replay.** Decided: an implementation detail. Replay is independent span by span, so replaying only what is in view gives the same result as replaying everything (see [Projection](#projection)).
 - [x] **Q12. Forks in the proof of concept.** Decided: turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. A document that isn't wholly computable can't be edited, ever (see [Toggling](#toggling)).
-- [ ] **Q13. Replay granularity for real forks.** Previews replay down to the character. A fork's replay stops where the document ceases to be computable; is that point always a layer boundary (the first layer that can't be wholly replayed is left out, with everything above it), or can it fall inside a layer, replaying that layer's edits one by one up to the first that conflicts (see Q26)?
+- [x] **Q13. Replay granularity for real forks.** Decided for the proof of concept: a fork's replay always stops at a layer boundary. The first layer that can't be wholly replayed is left out, with everything above it. Stopping inside a layer, edit by edit, may come later (see Q26).
 - [x] **Q14. After a conflict.** Decided: replay stops there, and what wasn't replayed stays only on the original branch. There is no resolving by hand and carrying on.
 - [ ] **Q15. What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
 - [ ] **Q16. Editing across branches.** Does switching branch mean typing goes into the top layer of the branch switched to? Presumably yes, since a layer's areas belong to one stack.
