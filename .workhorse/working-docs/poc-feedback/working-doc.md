@@ -15,9 +15,10 @@ Questions and observations from using the layered editor proof of concept, parke
 A replacement is currently modelled as a removal of its input plus an insertion of its output.
 Overlap is worked out per piece: an output atom is overlapped when a later applied layer removes or marks it, but the input block is only overlapped when a later applied area spans across it.
 
-So if a layer replaces "small" with "little", and a later layer changes "little" to "tiny" only in part (say "litt" to "t"), then unapplying the first layer hides the overlapped output but brings back "small" next to the later layer's text, rather than hiding the whole replacement.
-The same applies to reverting it.
-The model test in `reverting.rs` that expects "the cat satslept" encodes this behaviour.
+For example, starting from "the cat sat", one layer replaces "cat sat" with "dog ran", then a later layer replaces "ran" with "slept".
+Reverting the first layer removes only "dog " (the free part of its output) and brings back all of "cat sat", giving "the cat satslept".
+Unapplying the first layer instead of reverting it gives the same mix.
+The model test `reverting_a_partly_overlapped_area_reverts_only_its_free_spans` encodes this behaviour.
 
 Options:
 
