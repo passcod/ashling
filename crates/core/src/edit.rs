@@ -1,0 +1,560 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{
+	atoms::AtomId,
+	document::{Document, Refusal},
+	layer::{Bounds, Content, Edit, FloatingChange, Kind, Layer, LayerId, RevertRecord},
+};
+
+/// Which side of a floating classification boundary at the cursor an insertion goes: before it or
+/// after it, in text order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+	Before,
+	After,
+}
+
+/// A floating area's position in the text before an edit, to decide where the edit's inserted
+/// text falls.
+struct FloatingBefore {
+	layer: LayerId,
+	area: usize,
+	shown: bool,
+	from: usize,
+	to: usize,
+}
+
+enum Want {
+	Keep,
+	Inside,
+	Outside { start: bool },
+	Remove,
+}
+
+impl Document {
+	fn require_editable(&self) -> Result<(), Refusal> {
+		if self.is_editable() {
+			Ok(())
+		} else {
+			Err(Refusal::NotEditable)
+		}
+	}
+
+	fn active_transformation(&self) -> Result<LayerId, Refusal> {
+		self.active_layer()
+			.filter(|&l| self.layer(l).content.kind() == Kind::Transformation)
+			.ok_or(Refusal::NeedsTransformationLayer)
+	}
+
+	// spec: EDT#new-layers
+	pub(crate) fn new_layer(
+		&mut self,
+		kind: Kind,
+		floating: bool,
+		name: Option<String>,
+		at: u64,
+	) -> Result<LayerId, Refusal> {
+		if floating && kind != Kind::Classification {
+			return Err(Refusal::WrongKind);
+		}
+		let id = self.add_layer(|id| Layer::new(id, kind, floating, name, at));
+		// spec: STK#stack
+		let top = self
+			.stack()
+			.iter()
+			.position(|&l| self.layer(l).content.is_floating())
+			.unwrap_or(self.stack().len());
+		let stack = &mut self.active_branch_mut().stack;
+		if floating {
+			stack.push(id);
+		} else {
+			stack.insert(top, id);
+		}
+		Ok(id)
+	}
+
+	// spec: LST#changing-states
+	pub(crate) fn set_state(
+		&mut self,
+		layer: LayerId,
+		applied: bool,
+		shown: bool,
+	) -> Result<(), Refusal> {
+		if !self.stack().contains(&layer) {
+			return Err(Refusal::NoSuchLayer);
+		}
+		if !applied && self.layer(layer).content.kind() == Kind::Classification {
+			return Err(Refusal::WrongKind);
+		}
+		let state = self.active_branch_mut().states.entry(layer).or_default();
+		if state.applied && !applied {
+			state.shown_before = state.shown;
+		}
+		state.applied = applied;
+		state.shown = shown;
+		Ok(())
+	}
+
+	// spec: LST#previews
+	pub(crate) fn leave_preview(&mut self) -> Result<(), Refusal> {
+		let mut any = false;
+		for state in self.active_branch_mut().states.values_mut() {
+			if !state.applied {
+				state.applied = true;
+				state.shown = state.shown_before;
+				any = true;
+			}
+		}
+		if any {
+			Ok(())
+		} else {
+			Err(Refusal::NothingUnapplied)
+		}
+	}
+
+	/// Replaces the projected range `from..to` with `text` in the active layer.
+	// spec: EDT#typing
+	pub(crate) fn replace(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		at: u64,
+		side: Option<Side>,
+	) -> Result<(), Refusal> {
+		self.require_editable()?;
+		let active = self.active_transformation()?;
+		let ctx = self.ctx(true);
+		let t = ctx.active().expect("active layer");
+		let visible = ctx.visible_indices();
+		if from > to || to > visible.len() {
+			return Err(Refusal::OutOfRange);
+		}
+		if from == to && text.is_empty() {
+			return Err(Refusal::Empty);
+		}
+
+		let mut floating = Vec::new();
+		for i in (0..ctx.layers.len()).filter(|&i| ctx.floating(i)) {
+			for (k, (b, _)) in ctx.floating_areas(i).iter().enumerate() {
+				let (s, e) = (self.atoms.index(b.start), self.atoms.index(b.end));
+				floating.push(FloatingBefore {
+					layer: ctx.layers[i].id,
+					area: k,
+					shown: ctx.shown[i],
+					from: visible.partition_point(|&g| g < s),
+					to: visible.partition_point(|&g| g <= e),
+				});
+			}
+		}
+
+		let mut removed = Vec::new();
+		let mut killed = Vec::new();
+		for &g in &visible[from..to] {
+			let a = self.atoms.at(g);
+			if ctx.creator(a) == Some(t) {
+				killed.push(a);
+			} else {
+				removed.push(a);
+			}
+		}
+		// A replacement's output goes right after its input. Inserted text goes after every atom
+		// no longer in the text at that point, so it lands after what lower layers removed there.
+		let slot = if from < to {
+			visible[to - 1] + 1
+		} else {
+			visible.get(to).copied().unwrap_or(self.atoms.len())
+		};
+		drop(ctx);
+
+		let created = self.atoms.insert(slot, text);
+		let floating = self.adjust_floating(&floating, from, to, slot, &created, side);
+		let edit = Edit {
+			at,
+			removed,
+			killed,
+			created,
+			floating,
+			revert: None,
+		};
+		let layer = self.layer_mut(active);
+		apply_edit(&mut layer.content, &edit, true);
+		layer.push_edit(edit);
+		Ok(())
+	}
+
+	/// Keeps floating classification areas on the text they mark across an edit beneath them.
+	// spec: STK#floating-classification-layers
+	fn adjust_floating(
+		&mut self,
+		before: &[FloatingBefore],
+		from: usize,
+		to: usize,
+		slot: usize,
+		created: &[AtomId],
+		side: Option<Side>,
+	) -> Vec<FloatingChange> {
+		let k = created.len();
+		let mut changes: Vec<FloatingChange> = Vec::new();
+		let mut gone: Vec<(LayerId, usize)> = Vec::new();
+		for f in before {
+			let overlaps = from < f.to && to > f.from;
+			let want = if overlaps {
+				let all = f.from >= from && f.to <= to;
+				match (k, all) {
+					(0, true) => Want::Remove,
+					(0, false) => Want::Keep,
+					_ => Want::Inside,
+				}
+			} else if k == 0 || f.from == f.to {
+				Want::Keep
+			// spec: EDT#cursor-at-a-floating-boundary
+			} else if to == f.from {
+				if f.shown && side == Some(Side::After) {
+					Want::Inside
+				} else {
+					Want::Outside { start: true }
+				}
+			} else if from == f.to {
+				if f.shown && side == Some(Side::Before) {
+					Want::Inside
+				} else {
+					Want::Outside { start: false }
+				}
+			} else {
+				Want::Keep
+			};
+			match want {
+				Want::Keep => continue,
+				Want::Remove => {
+					gone.push((f.layer, f.area));
+					if !changes.iter().any(|c| c.layer == f.layer) {
+						let Content::Floating { areas } = &self.layer(f.layer).content else {
+							unreachable!("floating layer")
+						};
+						changes.push(FloatingChange {
+							layer: f.layer,
+							before: areas.clone(),
+							after: areas.clone(),
+						});
+					}
+					continue;
+				}
+				_ => {}
+			}
+
+			let change = match changes.iter().position(|c| c.layer == f.layer) {
+				Some(c) => &mut changes[c],
+				None => {
+					let Content::Floating { areas } = &self.layer(f.layer).content else {
+						unreachable!("floating layer")
+					};
+					changes.push(FloatingChange {
+						layer: f.layer,
+						before: areas.clone(),
+						after: areas.clone(),
+					});
+					changes.last_mut().expect("just pushed")
+				}
+			};
+			let b = &mut change.after[f.area];
+			let (s, e) = (self.atoms.index(b.start), self.atoms.index(b.end));
+			let inside = s < slot && e >= slot + k;
+			match want {
+				Want::Inside if s >= slot + k => b.start = created[0],
+				Want::Inside if e < slot => b.end = created[k - 1],
+				Want::Outside { start: true } if inside => b.start = self.atoms.at(slot + k),
+				Want::Outside { start: false } if inside => b.end = self.atoms.at(slot - 1),
+				_ => {}
+			}
+		}
+		for change in &mut changes {
+			let mut k = 0;
+			change.after.retain(|_| {
+				k += 1;
+				!gone.contains(&(change.layer, k - 1))
+			});
+			let Content::Floating { areas } = &mut self.layer_mut(change.layer).content else {
+				unreachable!("floating layer")
+			};
+			*areas = change.after.clone();
+		}
+		changes.retain(|c| c.before != c.after);
+		changes
+	}
+
+	// spec: EDT#declaring-areas
+	pub(crate) fn declare(
+		&mut self,
+		from: usize,
+		to: usize,
+		layer: Option<LayerId>,
+		output: Option<&str>,
+		at: u64,
+	) -> Result<(), Refusal> {
+		self.require_editable()?;
+		if from >= to {
+			return Err(Refusal::Empty);
+		}
+		let target = layer
+			.or(self.active_layer())
+			.ok_or(Refusal::NeedsTransformationLayer)?;
+		let ctx = self.ctx(true);
+		let i = ctx.index_of(target).ok_or(Refusal::NoSuchLayer)?;
+		let visible = ctx.visible_indices();
+		if to > visible.len() {
+			return Err(Refusal::OutOfRange);
+		}
+		let atoms: Vec<AtomId> = visible[from..to]
+			.iter()
+			.map(|&g| self.atoms.at(g))
+			.collect();
+		let floating = ctx.floating(i);
+		// spec: STK#active-layer
+		if !floating && ctx.active() != Some(i) {
+			return Err(Refusal::NotActive);
+		}
+		match &self.layer(target).content {
+			Content::Transformation { .. } => {
+				drop(ctx);
+				let output = output.ok_or(Refusal::WrongKind)?;
+				self.replace(from, to, output, at, None)
+			}
+			Content::Fixed { marked } => {
+				if output.is_some() {
+					return Err(Refusal::WrongKind);
+				}
+				let removed: Vec<AtomId> =
+					atoms.into_iter().filter(|a| !marked.contains(a)).collect();
+				drop(ctx);
+				if removed.is_empty() {
+					return Err(Refusal::Empty);
+				}
+				let edit = Edit {
+					at,
+					removed,
+					killed: Vec::new(),
+					created: Vec::new(),
+					floating: Vec::new(),
+					revert: None,
+				};
+				let layer = self.layer_mut(target);
+				apply_edit(&mut layer.content, &edit, true);
+				layer.push_edit(edit);
+				Ok(())
+			}
+			Content::Floating { areas } => {
+				if output.is_some() {
+					return Err(Refusal::WrongKind);
+				}
+				let mut start = atoms[0];
+				let mut end = atoms[atoms.len() - 1];
+				let mut kept = Vec::new();
+				// spec: LYR#merging-within-a-layer
+				for (b, covered) in ctx.floating_areas(i) {
+					let first = covered.first().map(|a| self.atoms.index(*a));
+					let last = covered.last().map(|a| self.atoms.index(*a));
+					let span = first.zip(last).map(|(f, l)| {
+						(
+							visible.partition_point(|&g| g < f),
+							visible.partition_point(|&g| g <= l),
+						)
+					});
+					match span {
+						Some((f, t)) if f <= to && t >= from => {
+							if self.atoms.index(b.start) < self.atoms.index(start) {
+								start = b.start;
+							}
+							if self.atoms.index(b.end) > self.atoms.index(end) {
+								end = b.end;
+							}
+						}
+						_ => kept.push(b),
+					}
+				}
+				let before = areas.clone();
+				drop(ctx);
+				kept.push(Bounds { start, end });
+				kept.sort_by_key(|b| self.atoms.index(b.start));
+				let edit = Edit {
+					at,
+					removed: Vec::new(),
+					killed: Vec::new(),
+					created: Vec::new(),
+					floating: vec![FloatingChange {
+						layer: target,
+						before,
+						after: kept.clone(),
+					}],
+					revert: None,
+				};
+				let layer = self.layer_mut(target);
+				layer.content = Content::Floating { areas: kept };
+				layer.push_edit(edit);
+				Ok(())
+			}
+		}
+	}
+
+	// spec: REV#reverts
+	pub(crate) fn revert(&mut self, layer: LayerId, area: usize, at: u64) -> Result<(), Refusal> {
+		self.require_editable()?;
+		let active = self.active_transformation()?;
+		let ctx = self.ctx(true);
+		let n = ctx.layers.len();
+		let l = ctx.index_of(layer).ok_or(Refusal::NoSuchLayer)?;
+		if ctx.kind(l) != Kind::Transformation {
+			return Err(Refusal::WrongKind);
+		}
+		let t = ctx.active().expect("active layer");
+		let areas = ctx.areas(l);
+		let reverted = areas.get(area).ok_or(Refusal::NoSuchArea)?;
+		let fixed_above: Vec<usize> = (l + 1..n).filter(|&m| !ctx.floating(m)).collect();
+
+		let free_output: Vec<AtomId> = reverted
+			.output
+			.iter()
+			.copied()
+			.filter(|&x| {
+				ctx.remover(x).is_none()
+					&& !fixed_above.iter().any(|&m| ctx.layers[m].content.marks(x))
+			})
+			.collect();
+		let block = reverted.input_block(&self.atoms);
+		let input_free = block.is_some_and(|block| {
+			!fixed_above
+				.iter()
+				.flat_map(|&m| ctx.areas(m))
+				.any(|b| ctx.spans_across(&b, block))
+		});
+		if free_output.is_empty() && !input_free {
+			return Err(Refusal::NothingToRevert);
+		}
+
+		let mut removed = Vec::new();
+		let mut killed = Vec::new();
+		for &x in &free_output {
+			if ctx.creator(x) == Some(t) {
+				killed.push(x);
+			} else {
+				removed.push(x);
+			}
+		}
+		let slot = match (reverted.output.first(), block) {
+			(Some(&first), _) => self.atoms.index(first),
+			(None, Some((_, hi))) => hi + 1,
+			(None, None) => unreachable!("area not empty"),
+		};
+		let restored = if input_free {
+			self.atoms.text(reverted.input.iter().copied())
+		} else {
+			String::new()
+		};
+		let record = RevertRecord {
+			layer,
+			area,
+			input: self.atoms.text(reverted.input.iter().copied()),
+			output: self.atoms.text(reverted.output.iter().copied()),
+		};
+		drop(ctx);
+
+		let created = self.atoms.insert(slot, &restored);
+		let edit = Edit {
+			at,
+			removed,
+			killed,
+			created,
+			floating: Vec::new(),
+			revert: Some(record),
+		};
+		let layer = self.layer_mut(active);
+		apply_edit(&mut layer.content, &edit, true);
+		layer.push_edit(edit);
+		Ok(())
+	}
+
+	// spec: EDT#undo-and-redo
+	pub(crate) fn undo(&mut self) -> Result<(), Refusal> {
+		self.step(false)
+	}
+
+	pub(crate) fn redo(&mut self) -> Result<(), Refusal> {
+		self.step(true)
+	}
+
+	fn step(&mut self, forward: bool) -> Result<(), Refusal> {
+		self.require_editable()?;
+		let active = self.active_layer().ok_or(Refusal::NothingToUndo)?;
+		let layer = self.layer(active);
+		let edit = if forward {
+			layer
+				.history
+				.get(layer.done)
+				.ok_or(Refusal::NothingToRedo)?
+		} else {
+			layer
+				.done
+				.checked_sub(1)
+				.map(|i| &layer.history[i])
+				.ok_or(Refusal::NothingToUndo)?
+		}
+		.clone();
+		let layer = self.layer_mut(active);
+		apply_edit(&mut layer.content, &edit, forward);
+		if forward {
+			layer.done += 1;
+		} else {
+			layer.done -= 1;
+		}
+		for change in &edit.floating {
+			if !self.stack().contains(&change.layer) {
+				continue;
+			}
+			let (from, to) = if forward {
+				(&change.before, &change.after)
+			} else {
+				(&change.after, &change.before)
+			};
+			if let Content::Floating { areas } = &mut self.layer_mut(change.layer).content
+				&& areas == from
+			{
+				*areas = to.clone();
+			}
+		}
+		Ok(())
+	}
+}
+
+fn apply_edit(content: &mut Content, edit: &Edit, forward: bool) {
+	match content {
+		Content::Transformation { removed, created } => {
+			if forward {
+				removed.extend(&edit.removed);
+				for a in &edit.killed {
+					created.remove(a);
+				}
+				created.extend(&edit.created);
+			} else {
+				for a in &edit.removed {
+					removed.remove(a);
+				}
+				for a in &edit.created {
+					created.remove(a);
+				}
+				created.extend(&edit.killed);
+			}
+		}
+		Content::Fixed { marked } => {
+			if forward {
+				marked.extend(&edit.removed);
+			} else {
+				for a in &edit.removed {
+					marked.remove(a);
+				}
+			}
+		}
+		Content::Floating { .. } => {}
+	}
+}

@@ -1,0 +1,19 @@
+//! The layer model of Ashling's editor: a document built from layers of areas, their states,
+//! projection, editing, reverts, forks and the operation log that keeps it.
+
+pub use crate::{
+	atoms::AtomId,
+	document::{Branch, BranchId, Document, ForkOrigin, Refusal, State},
+	edit::Side,
+	layer::{Kind, LayerId, RevertRecord},
+	op::{IDLE, Op},
+	view::{AreaView, Boundary, Hidden, LayerView, Mark, View},
+};
+
+mod atoms;
+mod document;
+mod edit;
+mod fork;
+mod layer;
+mod op;
+mod view;
