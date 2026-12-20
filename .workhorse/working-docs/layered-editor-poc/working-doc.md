@@ -223,7 +223,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q37. UI outside the editor.** Decided: Solid (see [UI framework](#ui-framework-q37)).
 - [x] **Q38. Building the bindings.** Decided: cargo and the generator directly from `just`, generating plain browser modules, with a watcher for development (see [Building the bindings](#building-the-bindings-q38)).
 - [x] **Q39. Types across the boundary.** Decided: generated wherever possible for the interface (see [Generating types](#generating-types-q39)).
-- [ ] **Q40. Type generation crate.** Candidates checked in [Generating types](#generating-types-q39). Leaning tsify, the only one that also types the exported functions' signatures, and maintained again since 2025.
+- [x] **Q40. Type generation crate.** Decided: tsify (see [Generating types](#generating-types-q39)).
 
 ## Implementation options
 
@@ -290,7 +290,7 @@ Candidates, as checked in December 2026 (crates.io and the repositories' commit 
 - **specta** (2.0 still a release candidate, rc.29 in December 2026, after a long run of release candidates; very active). A general type exporter to many languages, built mainly for Tauri and its RPC layer. Its TypeScript exporter is at 0.0.x. Powerful, but the least settled, and like ts-rs not tied into the bindings generator.
 - **typeshare** (1.0.5, January 2026): generates several languages from annotated types through its own command-line tool, aimed at sharing types across a whole application rather than a WebAssembly boundary. Another tool in the build for no gain here.
 
-Leaning tsify: the only one that types the functions at the boundary as well as the data, which is what "generated wherever possible for the interface" asks for, and it is maintained again.
+Decided: tsify, the only one that types the functions at the boundary as well as the data, which is what "generated wherever possible for the interface" asks for, and it is maintained again.
 
 ### Persistence location
 
