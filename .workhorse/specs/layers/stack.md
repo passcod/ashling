@@ -18,10 +18,10 @@ A new layer MUST go on top of the stack, beneath any [floating classification la
 ## Active layer
 
 The [active layer](../overview.md#active-layer) is the topmost layer of the active branch that is not a floating classification layer.
-The editor MUST NOT add areas to any layer other than the active layer.
+The editor MUST NOT add areas to any layer other than the active layer and the floating classification layers.
 
 > [!NOTE]
-> Every layer below the active one has layers anchored in its output, so adding to it would change the text those layers were written against.
+> Every layer below the active one has layers anchored in its output, so adding to it would change the text those layers were written against. Nothing is anchored on a floating classification layer, so adding to one changes nothing else.
 
 ## Floating classification layers
 
@@ -43,6 +43,7 @@ An area depends on a lower area exactly where it overlaps it, character by chara
 Where a lower area removed text, the zero-width position it leaves MUST count as overlapped only by an area above whose range spans across that position.
 An area above that only starts or ends at that position MUST NOT count as overlapping it.
 An insertion MUST NOT count as overlapping anything below it.
+An area of an unapplied layer MUST NOT count as overlapping anything below it, since its effect is not there for anything to depend on.
 
 ## Computability
 

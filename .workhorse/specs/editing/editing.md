@@ -32,6 +32,7 @@ Reloading the document MUST NOT start a new layer.
 ## Declaring areas
 
 The author MUST be able to select a range and declare an area there in the active layer: a replacement, whose output MAY be empty, in a transformation layer, or a classification in a classification layer.
+The author MUST also be able to declare a classification in any floating classification layer.
 
 ## Cursor at a floating boundary
 
