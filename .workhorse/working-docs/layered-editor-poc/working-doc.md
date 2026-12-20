@@ -220,10 +220,10 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q34. Edits across a floating boundary.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. When an edit replaces text that straddles a floating area's boundary, does the new text fall inside the area, outside it, or split at some point? Likewise deleting all of an area's text: does the area remain as a zero-width point, or go?
 - [ ] **Q35. Cursor side when the boundary isn't visible.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. With the layer's markings off, the author can't choose a side. Which side does an insertion land on: inside, outside, or whichever side the cursor came from?
 - [x] **Q36. Front end tooling.** Decided: TypeScript (with the TypeScript 7 compiler wherever possible), Vite, npm, oxlint.
-- [ ] **Q37. UI outside the editor.** Trade-offs in [UI framework](#ui-framework-q37). Leaning React as the safe choice, or Solid if updates get frequent; Svelte works against the TypeScript 7 and oxlint choices.
-- [ ] **Q38. Building the bindings.** Trade-offs in [Building the bindings](#building-the-bindings-q38). Leaning cargo and the generator directly from `just`, generating plain browser modules, with a watcher for development.
+- [x] **Q37. UI outside the editor.** Decided: Solid (see [UI framework](#ui-framework-q37)).
+- [x] **Q38. Building the bindings.** Decided: cargo and the generator directly from `just`, generating plain browser modules, with a watcher for development (see [Building the bindings](#building-the-bindings-q38)).
 - [x] **Q39. Types across the boundary.** Decided: generated wherever possible for the interface (see [Generating types](#generating-types-q39)).
-- [ ] **Q40. Type generation crate.** For the data types crossing the boundary: one that hooks into the bindings generator and serialisation directly, so declarations come out with the bindings, or one that writes standalone TypeScript files from a test or build step? The first is less plumbing; the second doesn't depend on the bindings generator at all.
+- [ ] **Q40. Type generation crate.** Candidates checked in [Generating types](#generating-types-q39). Leaning tsify, the only one that also types the exported functions' signatures, and maintained again since 2025.
 
 ## Implementation options
 
@@ -262,7 +262,9 @@ The editor itself is CodeMirror whatever we pick: it manages its own DOM and is 
 - **Svelte.** Small, pleasant, compiled. But components live in their own file format, which the TypeScript 7 compiler and oxlint don't fully understand: type-checking needs Svelte's own checker on the older compiler, and linting only covers part of each file. That cuts against Q36.
 - **Plain DOM.** No dependency at all. Fine for a list of layers with a few buttons each; becomes the problem once the controls grow state of their own.
 
-The JSX options (React, Preact, Solid) are plain TypeScript files, so they work with the TypeScript 7 compiler and oxlint as they are. Between them, React is the safe choice, and Solid the better fit if the UI outside the editor ends up updating a lot.
+The JSX options (React, Preact, Solid) are plain TypeScript files, so they work with the TypeScript 7 compiler and oxlint as they are.
+
+Decided: Solid.
 
 ### Building the bindings (Q38)
 
@@ -274,11 +276,21 @@ Rust becomes a JavaScript package in two steps: compile to WebAssembly, then gen
 
 Separately, the generated module can be in the form for bundlers, which Vite then needs a plugin to load, or the form for plain browser modules, which exposes an explicit initialisation call and loads in Vite as is.
 
-The direct route, generating for plain browser modules, with a file watcher rebuilding the bindings while the Vite dev server reloads the front end, seems the most robust: no plugins, nothing hidden.
+Decided: the direct route, generating for plain browser modules, with a file watcher rebuilding the bindings while the Vite dev server reloads the front end. No plugins, nothing hidden.
 
 ### Generating types (Q39)
 
 Generated wherever the interface allows. The bindings generator already writes TypeScript declarations for exported functions and classes. For the data crossing the boundary (projection, markings, layer list, operations), the types are plain serialisable Rust types; a crate that derives TypeScript declarations from them alongside their serialisation keeps both sides in step (Q40).
+
+Candidates, as checked in December 2026 (crates.io and the repositories' commit history):
+
+- **tsify** (0.5.8, August 2026; commits through mid-December 2026). Derives declarations next to serde's derives and emits them into the bindings generator's own `.d.ts`, with a wrapper type so exported functions take and return these types directly and their signatures are typed. It went quiet from 2023 to 2025, which is why a fork existed; it has been actively maintained again since April 2025, keeping in step with new bindings generator releases.
+- **tsify-next**: that fork. Now deprecated in favour of tsify, which absorbed its features; no commits since April 2025. Not a candidate.
+- **ts-rs** (12.0.1, January 2026; commits through December 2026; the most downloaded). Mature and stable. Writes standalone `.ts` files, by default when the tests run, or programmatically. Knows nothing of the bindings generator: exported functions would take untyped values unless each signature is annotated by hand, which partly defeats generating.
+- **specta** (2.0 still a release candidate, rc.29 in December 2026, after a long run of release candidates; very active). A general type exporter to many languages, built mainly for Tauri and its RPC layer. Its TypeScript exporter is at 0.0.x. Powerful, but the least settled, and like ts-rs not tied into the bindings generator.
+- **typeshare** (1.0.5, January 2026): generates several languages from annotated types through its own command-line tool, aimed at sharing types across a whole application rather than a WebAssembly boundary. Another tool in the build for no gain here.
+
+Leaning tsify: the only one that types the functions at the boundary as well as the data, which is what "generated wherever possible for the interface" asks for, and it is maintained again.
 
 ### Persistence location
 
