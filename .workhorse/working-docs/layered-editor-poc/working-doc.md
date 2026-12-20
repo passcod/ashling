@@ -44,7 +44,12 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 
 ### Dependencies between layers
 
-- An area depends on a lower area when its range in the composed text touches what the lower area did: it covers or borders text the lower area produced, or the point where the lower area removed text.
+Picture looking down through the stack from the top. Each area is opaque over the span it affects; everywhere a layer has no area, it is clear.
+
+- Truncate the stack to the layers above a given layer. Wherever all of them are clear, text passes up through them unchanged, character for character.
+- An area of the given layer that shows through clear sections all the way to the top peeks through: nothing above depends on it there, and it can be meaningfully turned on and off from the top.
+- An area, or the part of one, that sits under an opaque section is covered: something above was written against what it did, and it can't be turned on or off without first peeling back the intervening layers.
+- So an area depends on a lower area exactly where it is opaque over it. The granularity is the character, not the area, paragraph or layer.
 - Turning a layer's effect off comes in two flavours, with different rules: for editing, and for viewing.
 - **For editing**, turning a layer off makes a new branch without it: a [fork](#forks) that leaves the layer out, with everything above replayed. This is only allowed when nothing above depends on any of the layer's areas, so the replay is always complete; likewise an area's override to unapplied. Otherwise the control is unavailable for editing, and says which layers and areas are in the way. The new branch becomes active and the author carries on writing in it.
 - There is no turning it back on in that branch: the layer doesn't exist there. The original branch still has it, and switching back to it is how the author gets it back.
@@ -56,9 +61,9 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 Viewing a layer off must not be blocked just because some unrelated passage can't be replayed without it.
 
 - Turning a layer off for viewing creates a temporary fork in the background: the stack without that layer, with everything above replayed onto it.
-- Unlike a real fork, replay doesn't stop at the first conflict. Every part of the document that replays cleanly through all the layers above is shown fully replayed. Where a part can't be replayed, it stops at the last layer that replayed cleanly there, and is marked as such.
+- Unlike a real fork, replay doesn't stop at the first conflict. It works at the granularity of [dependencies](#dependencies-between-layers), down to the character: wherever the turned-off layer's areas peek through, the text is carried up identically and shown fully replayed. Where they are covered, that span stops at the last layer that replayed cleanly there, and is marked as such.
 - So the author can inspect an edit several layers down even though some other passage depends on the layer in a way that can't be untangled.
-- More efficiently, only the part of the document in the viewport is peeled back and replayed, as needed. Scrolling into a part that can't be replayed fades its text away to show the conflict instead.
+- More efficiently, only the part of the document in the viewport is peeled back and replayed, as needed. Scrolling into a covered span fades its text away to show the conflict instead.
 - Leaving the preview discards the temporary fork; nothing about the active branch has changed.
 
 ### Forks
@@ -124,14 +129,16 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - [x] **Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
 - [x] **Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
 - [x] **Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
-- [ ] **What counts as a dependency.** The rule above says "covers or borders". Is bordering right, or too strict? An area that ends exactly where a lower area removed text may or may not care whether that text comes back. Too loose and toggling reintroduces text inside an area; too strict and almost nothing can be turned off.
+- [x] **What counts as a dependency.** Decided: opacity, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; covering does.
+- [ ] **Opacity at zero-width points.** A removal leaves a zero-width point where text used to be. Is that point covered when an area above starts or ends exactly on it, or only when the area spans across it? And is an insertion's zero-width input point opaque at all to what's below?
+- [ ] **Partly covered areas.** An area can peek through in one place and be covered in another. Can the author toggle the part that peeks through, splitting the area, or is the area toggleable only when it peeks through entirely?
 - [x] **Editing through a partly unapplied view.** Decided: a layer can be turned off for editing only when nothing above depends on it; otherwise viewing it off is a read-only [preview](#previewing-down-the-stack), and editing as if it were off is done by forking.
 - [x] **Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
 - [ ] **Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
-- [ ] **What a "part" is for preview replay.** The unit that replays or stops independently: an area, a paragraph, or the span of overlapping areas around a conflict? It needs to be small enough that one conflict doesn't swallow a whole chapter, and large enough that the result is legible.
+- [x] **What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the opacity picture gives, down to the character.
 - [ ] **Viewport-scoped replay.** Is peeling back only the viewport an implementation detail to keep previews fast, or does it show? Scrolling a conflict into view fading the text is visible behaviour; the computation behind it need not be.
 - [ ] **Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether general forks, which can stop at a conflict and leave layers behind, are in too, or a follow-up. Without them, a layer with dependants above it can be previewed off but never edited off.
-- [ ] **Replay granularity for real forks.** Previews replay part by part. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
+- [ ] **Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
 - [ ] **After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
 - [ ] **What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
 - [ ] **Edit sessions across branches.** Does switching branch end the current edit session and start a new one on the branch being switched to? Presumably yes, since a session's areas belong to one stack.
