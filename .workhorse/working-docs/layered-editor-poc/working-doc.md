@@ -31,6 +31,7 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
   - **Transformation:** holds an input and an output. Removal is a transformation with an empty output; insertion is one with an empty input; replacement has both.
   - **Classification:** marks a range without changing it (its output equals its input).
 - Areas within one layer need not be contiguous or cover the document. Areas from different layers can overlap.
+- Within one layer, two areas are never separated by zero characters: an area that would touch or overlap another area of the same layer merges with it into one area, whose input is the combined original text and whose output is the combined result.
 - Two kinds of layer, by where their areas come from:
   - **Manual layers:** the author creates a layer, selects a range, and adds an area to it, either a replacement (possibly empty, for a removal) or a classification. This stands in for what cleanup and classification models will later produce.
   - **Edit session layers:** every change the author types is recorded as transformation areas in the current edit session's layer (see below).
@@ -101,7 +102,11 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 - There is always a current edit session; the author's typing goes into it.
 - The author can start a new session at any point, optionally naming it. Otherwise sessions get a timestamp label.
 - An edit session layer is an ordinary transformation layer: it can be put in any of the four states, so the author can see "what did I change this morning" in context, or preview the document without it.
-- Adjacent keystrokes are grouped into one area, so a typed word or a deleted sentence is one area, not one per character.
+- Grouping typing into areas follows from areas in a layer never touching: an edit that touches or falls inside an area of the current session extends that area, and an edit with at least one untouched character between it and any other area is a new one. Timing and cursor movement don't matter, only position.
+- For example, starting from "Mary had a little lamb", with brackets showing the areas of the session:
+  - "Ma[dd]y had a little lamb": one area, input "r", output "dd".
+  - "Ma[deleine] had a [small] lamb": the first area grows to input "ry", output "deleine", not two areas "Ma[d][eleine]"; "small" is a new area, since untouched text separates it.
+  - "Ma[deleine] had a [small] [sheep]": "sheep" is a third area, because the space between it and "small" was never edited. Had the author erased and retyped that space, it would be one area, "[small sheep]", with input "little lamb".
 
 ### Reverting one area
 
@@ -151,11 +156,12 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q17. Showing the tree.** How does the author see the branches, tell them apart, name them and switch? Possibly as little as a list with the fork point and what was changed, for the proof of concept.
 - [ ] **Q18. Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
 - [ ] **Q19. Session boundaries.** Explicit "new session" only, or also an idle timeout? Proposed: explicit only, plus a new session on each page load.
-- [ ] **Q20. Keystroke grouping.** How do we group typing into areas: merge while contiguous, break on cursor jump, break on pause? What happens when the author edits inside an area of the current session: extend that area, or a new area on top?
+- [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the current session extends it (see [Edit sessions](#edit-sessions)).
 - [ ] **Q21. Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
 - [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
+- [ ] **Q25. Merging in manual layers.** The no-touching rule comes from typing, but is stated for every layer. Does it hold for manual layers too, so that adding an area next to an existing one in the same layer merges them? For a transformation layer that seems right; for a classification layer it means two adjacent marked spans can't be told apart.
 
 ## Implementation options
 
