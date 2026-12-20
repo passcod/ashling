@@ -60,8 +60,8 @@ To picture it, lay each layer out as a strip running from the beginning of the d
 
 ### Toggling
 
-- Every layer and every area can always be toggled. What varies is the result: it is wholly computable when everything the toggle changes is free, and partly computable when some of it is overlapped.
-- An area that is free in some spans and overlapped in others toggles in all of them; its result is computable in the free spans and not in the overlapped ones. The area itself stays whole in its layer.
+- Every layer can always be toggled. What varies is the result: it is wholly computable when everything the toggle changes is free, and partly computable when some of it is overlapped.
+- When a layer toggles, an area of it that is free in some spans and overlapped in others toggles in all of them; its result is computable in the free spans and not in the overlapped ones. The area itself stays whole in its layer.
 - Where the result is computable, the text above carries up identically. Where it isn't, that span has no text to show (see [Previewing down the stack](#previewing-down-the-stack)).
 - **For viewing**, a toggle shows its result, wholly or partly computed, as a read-only [preview](#previewing-down-the-stack).
 - The document can only be edited when it is wholly computable. A partly computable result is only ever a read-only preview.
@@ -110,7 +110,7 @@ What a fork can change decomposes into two things. Beyond leaving a layer out an
   | 2 | on | on | the output, with affected ranges marked; an empty output shows a zero-width marker |
   | 3 | on | off | the output, unmarked |
 
-- Each area can override its layer's effect (applied while the layer is unapplied, or the reverse), so an author can keep one intentional "um" while the rest of the layer is applied.
+- Areas follow their layer's state. Overriding one area's effect against its layer's, to keep one intentional "um" while the rest of the layer is applied, is out of the proof of concept. When it comes, an override keeps its state whatever state its layer moves to.
 - A classification layer has only the markings control, since its effect is the identity.
 - The marking for each layer is distinguishable from the others (colour per layer is enough for now), and hovering or selecting a marked range says which layer and area it belongs to, and for a transformation, what the other side is.
 
@@ -140,7 +140,7 @@ What a fork can change decomposes into two things. Beyond leaving a layer out an
 
 ### Export
 
-- Export the document as plain text, using each layer's effect state (and per-area overrides), ignoring markings.
+- Export the document as plain text, using each layer's effect state, ignoring markings.
 - Toggling markings never changes what is exported.
 
 ## Cut from the proof of concept
@@ -156,6 +156,7 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - Staleness ("changed since reviewed"), annotations and notes, relationships between passages, scene/chapter identities and moving them.
 - Prose-only filtering of commentary (hiding classified text from the view and export). See open questions.
 - Applying existing layers from elsewhere in the tree, and editing a layer's contents directly (see [Building on a branch](#building-on-a-branch)): possible in the model, with no interface for them.
+- Per-area overrides of a layer's effect.
 - Formatting, export formats beyond plain text, project export with metadata, mobile polish.
 
 ## Open questions
@@ -179,7 +180,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q15. What a fork can change.** Decided: anything, decomposed into stacking layers (new ones, or existing ones from anywhere in the tree, as long as the document computes) and editing a layer's contents, which implicitly makes an edited copy and a fork (see [Building on a branch](#building-on-a-branch)).
 - [x] **Q16. Editing across branches.** Decided: switching branch makes the top layer of the branch switched to the active layer.
 - [x] **Q17. Showing the tree.** Decided: nothing in the proof of concept.
-- [ ] **Q18. Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer off (state 0) and on again, does the override persist, or reset? Likewise for moving the layer between any two of the four states.
+- [x] **Q18. Overrides when a layer's state changes.** Decided: an override would keep its state, but per-area overrides are out of the proof of concept.
 - [ ] **Q19. When typing starts a new layer.** Beyond typing over a classification layer: only when the author asks, or also after an idle timeout, or on each page load? Proposed: when the author asks, plus on each page load.
 - [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
 - [ ] **Q21. Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
@@ -224,11 +225,10 @@ A local append-only log of operations (layer created, area added, state changed)
 ## Testing notes
 
 - The design notes' example: "I, um, think so" with a filler layer marking "um" (and its comma) shows correctly in all four states, including the zero-width marker in state 2.
-- A per-area override keeps one filler while the rest of its layer is applied, and survives a reload.
 - Two overlapping layers of declared areas (a removal inside a replacement, and the reverse) give the same result each time they are toggled in any order, and never duplicate or lose text.
 - Typing before, inside and after an area keeps the area on the right text.
 - A layer of typed edits in state 0 shows the document as it was before that layer; in state 2 it marks every change made in it.
 - Reverting a replacement restores the original wording as a new area in the active layer, with the original area still in history.
 - Reverting a revert restores the replacement.
-- Export with every combination of markings on and off is byte-identical; export follows effect states and overrides.
-- Reloading the page restores the document, layers, states and overrides exactly.
+- Export with every combination of markings on and off is byte-identical; export follows effect states.
+- Reloading the page restores the document, layers and states exactly.
