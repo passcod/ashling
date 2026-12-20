@@ -45,8 +45,20 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 ### Dependencies between layers
 
 - An area depends on a lower area when its range in the composed text touches what the lower area did: it covers or borders text the lower area produced, or the point where the lower area removed text.
-- A layer's effect can be turned off only when nothing above it depends on any of its areas; likewise an area's override to unapplied. Otherwise the control is unavailable, and says which layers and areas are in the way.
+- Turning a layer's effect off comes in two flavours, with different rules: for editing, and for viewing.
+- **For editing**, the layer is actually off in the active branch and the author can keep writing on top of the result. This is only allowed when nothing above depends on any of the layer's areas; likewise an area's override to unapplied. Otherwise the control is unavailable for editing, and says which layers and areas are in the way.
+- **For viewing**, the author can look at the document with any layer off, whatever depends on it, through a [preview](#previewing-down-the-stack). The view is read-only.
 - Markings can always be toggled, since they never change the text.
+
+### Previewing down the stack
+
+Viewing a layer off must not be blocked just because some unrelated passage can't be replayed without it.
+
+- Turning a layer off for viewing creates a temporary fork in the background: the stack without that layer, with everything above replayed onto it.
+- Unlike a real fork, replay doesn't stop at the first conflict. Every part of the document that replays cleanly through all the layers above is shown fully replayed. Where a part can't be replayed, it stops at the last layer that replayed cleanly there, and is marked as such.
+- So the author can inspect an edit several layers down even though some other passage depends on the layer in a way that can't be untangled.
+- More efficiently, only the part of the document in the viewport is peeled back and replayed, as needed. Scrolling into a part that can't be replayed fades its text away to show the conflict instead.
+- Leaving the preview discards the temporary fork; nothing about the active branch has changed.
 
 ### Forks
 
@@ -57,7 +69,7 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 - One branch is active at a time: it is what the editor shows, where edits go, and what is exported. The author can switch between branches.
 - Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
 - Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
-- Forks may also settle editing through a partly unapplied view: to edit the document as if a layer were off, fork without it and edit on the fork. Effect toggles then stay pure views, and edits only ever land at the top of the active branch with every layer in it applied.
+- Where a layer can't be turned off for editing because of what depends on it, forking without it is the way to edit as if it were off: the fork keeps everything that replays cleanly, and the author carries on from there.
 
 ### Effect and markings
 
@@ -112,9 +124,13 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - [x] **Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
 - [x] **Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
 - [ ] **What counts as a dependency.** The rule above says "covers or borders". Is bordering right, or too strict? An area that ends exactly where a lower area removed text may or may not care whether that text comes back. Too loose and toggling reintroduces text inside an area; too strict and almost nothing can be turned off.
-- [ ] **Editing through a partly unapplied view.** If the author types while some layer is unapplied (looking at the original "um"), where does the edit land and what happens when the layer is reapplied? Proposed: editing only happens with every layer in the active branch applied (states 2 or 3), other states are read-only inspection, and editing "as if a layer were off" is done by forking without it.
-- [ ] **Forks in the proof of concept.** In, or a follow-up? Without them, a layer with dependants above it can never be turned off, which is a large part of what makes layers useful; with them, the proof of concept grows a branch tree and its navigation.
-- [ ] **Replay granularity.** Replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
+- [x] **Editing through a partly unapplied view.** Decided: a layer can be turned off for editing only when nothing above depends on it; otherwise viewing it off is a read-only [preview](#previewing-down-the-stack), and editing as if it were off is done by forking.
+- [ ] **Turning a layer back on after editing.** If a layer was turned off for editing and the author then wrote on top, can it be turned back on? By symmetry, only if nothing written since depends on it being off. Does that rule hold up, and what does "depends on it being off" mean for an edit that touches text the layer would remove?
+- [ ] **Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
+- [ ] **What a "part" is for preview replay.** The unit that replays or stops independently: an area, a paragraph, or the span of overlapping areas around a conflict? It needs to be small enough that one conflict doesn't swallow a whole chapter, and large enough that the result is legible.
+- [ ] **Viewport-scoped replay.** Is peeling back only the viewport an implementation detail to keep previews fast, or does it show? Scrolling a conflict into view fading the text is visible behaviour; the computation behind it need not be.
+- [ ] **Forks in the proof of concept.** Previews need the temporary-fork machinery anyway, so the core of forking comes along with them. Are real, persistent forks (a branch tree and its navigation) in too, or a follow-up? Without them, a layer with dependants above it can be previewed off but never edited off.
+- [ ] **Replay granularity for real forks.** Previews replay part by part. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
 - [ ] **After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
 - [ ] **What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
 - [ ] **Edit sessions across branches.** Does switching branch end the current edit session and start a new one on the branch being switched to? Presumably yes, since a session's areas belong to one stack.
