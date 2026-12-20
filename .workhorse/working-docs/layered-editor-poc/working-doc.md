@@ -62,7 +62,7 @@ To picture it, lay each layer out as a strip running from the beginning of the d
 
 - Every layer and every area can always be toggled. What varies is the result: it is wholly computable when everything the toggle changes is free, and partly computable when some of it is overlapped.
 - An area that is free in some spans and overlapped in others toggles in all of them; its result is computable in the free spans and not in the overlapped ones. The area itself stays whole in its layer.
-- Where the result is computable, the text above carries up identically. Where it isn't, that span stops at the last layer that replayed cleanly there, and shows the conflict.
+- Where the result is computable, the text above carries up identically. Where it isn't, that span has no text to show (see [Previewing down the stack](#previewing-down-the-stack)).
 - **For viewing**, a toggle shows its result, wholly or partly computed, as a read-only [preview](#previewing-down-the-stack).
 - The document can only be edited when it is wholly computable. A partly computable result is only ever a read-only preview.
 - So with a layer toggled, the author has two options: go back to the top of the stack, or [fork](#forks) without the layer. The fork replays the layers above and stops where the document ceases to be computable, which leaves a branch that is wholly computable, and the author carries on writing in it. When the toggled result was wholly computable, replay reaches the top and the branch has every layer above.
@@ -76,7 +76,7 @@ Viewing a layer off isn't held up by some unrelated passage whose result can't b
 - Turning a layer off for viewing creates a temporary fork in the background: the stack without that layer, with everything above replayed onto it.
 - Unlike a real fork, replay doesn't stop at the first conflict. It works at the granularity of [dependencies](#dependencies-between-layers), down to the character: wherever the turned-off layer's areas are free, the text is carried up identically and shown fully replayed. Where they are overlapped, that span stops at the last layer that replayed cleanly there, and is marked as such.
 - So the author can inspect an edit several layers down even though some other passage depends on the layer in a way that can't be untangled.
-- An overlapped span shows with its text faded away, showing the conflict instead, wherever it is; scrolling to one is when the author meets it.
+- For the proof of concept, an uncomputable span is hidden completely and replaced by an obvious indicator, perhaps with an estimate or visualisation of how much text is unavailable there. What else to show there (the text as of the last layer that replayed cleanly, the conflicting areas) is for later work.
 - Leaving the preview discards the temporary fork; nothing about the active branch has changed.
 
 ### Forks
@@ -158,7 +158,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q6. Partly overlapped areas.** Decided: the area toggles, and its result is computable in its free spans and not in its overlapped ones; the area stays whole in its layer (see [Toggling](#toggling)).
 - [x] **Q7. Editing through a partly unapplied view.** Decided: viewing a layer off is a read-only [preview](#previewing-down-the-stack); editing with it off is a fork that leaves it out (see [Toggling](#toggling)).
 - [x] **Q8. Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
-- [ ] **Q9. Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
+- [x] **Q9. Showing a conflict in a preview.** Decided for the proof of concept: the uncomputable span is hidden completely behind an obvious indicator, perhaps with an estimate or visualisation of how much is unavailable. Anything richer is for later work.
 - [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the overlaps give, down to the character.
 - [x] **Q11. Viewport-scoped replay.** Decided: an implementation detail. Replay is independent span by span, so replaying only what is in view gives the same result as replaying everything (see [Projection](#projection)).
 - [x] **Q12. Forks in the proof of concept.** Decided: turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. A document that isn't wholly computable can't be edited, ever (see [Toggling](#toggling)).
