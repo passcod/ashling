@@ -42,7 +42,7 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 
 - Layers form an ordered stack. Each layer transforms the output of the layers below it, in their current states, and its areas are anchored in that text.
 - "The input as seen by this layer" is therefore the projection of everything beneath it.
-- The top of the stack is the active layer, and it is the only layer that can be added to: anything below has layers anchored in its output.
+- The top of the stack is the active layer, and it is the only layer that can be added to: anything below has layers anchored in its output. [Floating classification layers](#floating-classification-layers) are the exception: they stay above, and the active layer is the top layer beneath them.
 - New layers go on top, becoming the active layer. Moving a layer elsewhere in the stack isn't meaningful enough to build for the proof of concept, but nothing in the model should rule it out; it would likely be a [fork](#forks) in which the layer is inserted at a lower point and the rest replayed.
 
 ### Dependencies between layers
@@ -116,7 +116,7 @@ What a fork can change decomposes into two things. Beyond leaving a layer out an
 
 ### Editing
 
-- Typing goes into the active layer when it is a transformation layer. When it is a classification layer, typing starts a new transformation layer on top of it, which becomes the active layer. The same holds later when the layer below is one a classifier model made.
+- Typing goes into the active layer when it is a transformation layer. When it is a fixed classification layer, typing starts a new transformation layer on top of it, which becomes the active layer. The same holds later when the layer below is one a classifier model made.
 - The author can start a new layer at any point, optionally naming it. Otherwise layers started by typing get a timestamp label.
 - An idle hour also starts a new layer: the first thing typed an hour or more after the last edit to the active layer goes into a new transformation layer on top.
 - Reloading the page has no effect on layers, so a reload is a harmless way to clear transient trouble without changing the author's experience.
@@ -127,6 +127,20 @@ What a fork can change decomposes into two things. Beyond leaving a layer out an
   - "Ma[dd]y had a little lamb": one area, input "r", output "dd".
   - "Ma[deleine] had a [small] lamb": the first area grows to input "ry", output "deleine", not two areas "Ma[d][eleine]"; "small" is a new area, since untouched text separates it.
   - "Ma[deleine] had a [small] [sheep]": "sheep" is a third area, because the space between it and "small" was never edited. Had the author erased and retyped that space, it would be one area, "[small sheep]", with input "little lamb".
+
+### Floating classification layers
+
+Exploratory. A classification layer at a fixed position in the stack describes the text as it was when the layer was made; typing over it starts a new layer above it, and the classification says nothing about the new text. Some classifications, perhaps most, are better kept describing the current text as it is edited: commentary is still commentary after it has been corrected.
+
+- A floating classification layer stays above every transformation layer as edits are made beneath it. The active layer is then the top transformation layer, under the floating layers, and typing goes there rather than starting a new layer.
+- Since classification never changes text, floating above edits doesn't stop the document being computable: a floating area marks whatever text now lies between its bounds.
+- The proof of concept builds both, fixed and floating classification layers, to see which works better, and for which kinds of classification.
+
+### Cursor at an area boundary
+
+- Where an area boundary is visible (its layer's markings are on), the author can place the cursor on either side of it, even when both sides are the same position in the text.
+- For example, with "[Mary had a little lamb.]{ A classic reference.}", where the space before "A" ended up inside the floating classification area {}, inserting between the "." and the space can go inside the classification, so that the new text is marked, or outside it, so that it isn't.
+- This matters wherever a boundary is one an insertion could land on either side of: floating classification areas, and areas of the active layer itself. An insertion at the boundary of an area in a fixed layer below the active one overlaps nothing there, so the side makes no difference to it.
 
 ### Edit history within a layer
 
@@ -200,6 +214,10 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q29. Building on a branch in the proof of concept.** Decided: possible in the model, or at least not ruled out by it, but with no interface to do it.
 - [ ] **Q30. Choosing between versions of a span.** For later, since Q29 leaves it out of the proof of concept. When an applied layer's span doesn't apply cleanly and the author picks the branch's version, is that span dropped from the applied layer (its copy is edited), or kept and marked as not applied? The first keeps the rule that a branch is wholly computable without exceptions; the second keeps more of what the layer was.
 - [x] **Q31. Getting back to another branch.** Decided: you don't, in the proof of concept; forking is one way. The exception is a preview's temporary fork: cancelling it goes back to the active branch at its tip.
+- [ ] **Q32. Which classification layers float.** All of them, the author's choice per layer, or decided by what kind of classification it is? Building both in the proof of concept is meant to inform this.
+- [ ] **Q33. Floating layers and toggling.** When a layer beneath a floating classification is toggled or forked out, a floating area's bounds may fall in text that is no longer there. Does it shrink to what remains, disappear when nothing remains, and does any of this count against the document being computable?
+- [ ] **Q34. Edits across a floating boundary.** When an edit replaces text that straddles a floating area's boundary, does the new text fall inside the area, outside it, or split at some point? Likewise deleting all of an area's text: does the area remain as a zero-width point, or go?
+- [ ] **Q35. Cursor side when the boundary isn't visible.** With the layer's markings off, the author can't choose a side. Which side does an insertion land on: inside, outside, or whichever side the cursor came from?
 
 ## Implementation options
 
