@@ -48,6 +48,7 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 - Where none of the layers above a given layer has an area, text passes up through them unchanged, character for character.
 - A free span of an area can be meaningfully turned on and off from the top of the stack: nothing above was written against it.
 - An overlapped span can't be turned on or off without first taking away the intervening layers, because something above was written against what it did.
+- Zero-width points follow from what an area affects. Where a lower area removed text, the zero-width point it leaves is overlapped only by an area above that spans across it; one that merely starts or ends there doesn't overlap it. An insertion's input is empty, so it affects no text below it and overlaps nothing there, wherever it lands.
 - So an area depends on a lower area exactly where it overlaps it. The granularity is the character, not the area, paragraph or layer.
 
 To picture it, lay each layer out as a strip running from the beginning of the document to the end, with its areas as segments where they fall, and the strips in stack order. A segment is overlapped wherever a strip above has a segment over the same stretch, and free otherwise. This illustration (of revision passes, but the shape is the same for any layers) is a picture of the concept, not of a feature:
@@ -129,30 +130,32 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 
 ## Open questions
 
-- [x] **Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
-- [x] **Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
-- [x] **Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
-- [x] **What counts as a dependency.** Decided: overlap, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; overlapping does.
-- [ ] **Overlap at zero-width points.** A removal leaves a zero-width point where text used to be. Is that point overlapped when an area above starts or ends exactly on it, or only when the area spans across it? And does an insertion's zero-width input overlap anything below it at all?
-- [ ] **Partly overlapped areas.** An area can be free in one place and overlapped in another. Can the author toggle the free part, splitting the area, or is the area toggleable only when it is free entirely?
-- [x] **Editing through a partly unapplied view.** Decided: a layer can be turned off for editing only when nothing above depends on it; otherwise viewing it off is a read-only [preview](#previewing-down-the-stack), and editing as if it were off is done by forking.
-- [x] **Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
-- [ ] **Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
-- [x] **What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the opacity picture gives, down to the character.
-- [ ] **Viewport-scoped replay.** Is replaying only the viewport an implementation detail to keep previews fast, or does it show? Scrolling a conflict into view fading the text is visible behaviour; the computation behind it need not be.
-- [ ] **Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether general forks, which can stop at a conflict and leave layers behind, are in too, or a follow-up. Without them, a layer with dependants above it can be previewed off but never edited off.
-- [ ] **Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
-- [ ] **After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
-- [ ] **What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
-- [ ] **Edit sessions across branches.** Does switching branch end the current edit session and start a new one on the branch being switched to? Presumably yes, since a session's areas belong to one stack.
-- [ ] **Showing the tree.** How does the author see the branches, tell them apart, name them and switch? Possibly as little as a list with the fork point and what was changed, for the proof of concept.
-- [ ] **Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
-- [ ] **Session boundaries.** Explicit "new session" only, or also an idle timeout? Proposed: explicit only, plus a new session on each page load.
-- [ ] **Keystroke grouping.** How do we group typing into areas: merge while contiguous, break on cursor jump, break on pause? What happens when the author edits inside an area of the current session: extend that area, or a new area on top?
-- [ ] **Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
-- [ ] **Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
-- [ ] **Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
-- [ ] **Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
+Numbered for reference. Numbers are permanent: new questions get the next number, and decided ones keep theirs.
+
+- [x] **Q1. Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
+- [x] **Q2. Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
+- [x] **Q3. Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
+- [x] **Q4. What counts as a dependency.** Decided: overlap, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; overlapping does.
+- [x] **Q5. Overlap at zero-width points.** Decided: a removal's zero-width point is overlapped only by an area spanning across it, and an insertion overlaps nothing below it (see [Dependencies between layers](#dependencies-between-layers)).
+- [ ] **Q6. Partly overlapped areas.** An area can be free in one place and overlapped in another. Can the author toggle the free part, splitting the area, or is the area toggleable only when it is free entirely?
+- [x] **Q7. Editing through a partly unapplied view.** Decided: a layer can be turned off for editing only when nothing above depends on it; otherwise viewing it off is a read-only [preview](#previewing-down-the-stack), and editing as if it were off is done by forking.
+- [x] **Q8. Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
+- [ ] **Q9. Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
+- [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the opacity picture gives, down to the character.
+- [ ] **Q11. Viewport-scoped replay.** Is replaying only the viewport an implementation detail to keep previews fast, or does it show? Scrolling a conflict into view fading the text is visible behaviour; the computation behind it need not be.
+- [ ] **Q12. Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether general forks, which can stop at a conflict and leave layers behind, are in too, or a follow-up. Without them, a layer with dependants above it can be previewed off but never edited off.
+- [ ] **Q13. Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
+- [ ] **Q14. After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
+- [ ] **Q15. What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
+- [ ] **Q16. Edit sessions across branches.** Does switching branch end the current edit session and start a new one on the branch being switched to? Presumably yes, since a session's areas belong to one stack.
+- [ ] **Q17. Showing the tree.** How does the author see the branches, tell them apart, name them and switch? Possibly as little as a list with the fork point and what was changed, for the proof of concept.
+- [ ] **Q18. Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
+- [ ] **Q19. Session boundaries.** Explicit "new session" only, or also an idle timeout? Proposed: explicit only, plus a new session on each page load.
+- [ ] **Q20. Keystroke grouping.** How do we group typing into areas: merge while contiguous, break on cursor jump, break on pause? What happens when the author edits inside an area of the current session: extend that area, or a new area on top?
+- [ ] **Q21. Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
+- [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
+- [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
+- [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
 
 ## Implementation options
 
