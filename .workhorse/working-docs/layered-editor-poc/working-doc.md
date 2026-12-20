@@ -21,11 +21,11 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 - One document, plain text, paragraphs separated by line breaks. No formatting beyond paragraphs.
 - Typed with a keyboard in a browser.
 - The document persists locally across reloads with no explicit save.
-- There is no "base text" outside the layers: the document starts empty, and everything in it was put there by some layer (normally an edit session). This is what makes history and reversion fall out of the same model rather than being a separate feature.
+- There is no "base text" outside the layers: the document starts empty, and everything in it was put there by some layer (normally a layer of typed edits). This is what makes history and reversion fall out of the same model rather than being a separate feature.
 
 ### Layers and areas
 
-- A layer has a name, a kind, and any number of areas.
+- A layer has a name, a kind (transformation or classification), and any number of areas of its kind.
 - An area is a bounded range of the document: a start and an end, which may be equal (zero-width).
 - Two kinds of area:
   - **Transformation:** holds an input and an output. Removal is a transformation with an empty output; insertion is one with an empty input; replacement has both.
@@ -33,10 +33,10 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 - A classification layer is unary: the layer is the class. "Author commentary" is a layer whose areas are the commentary; it is not a layer sorting text into narrative and commentary, and unmarked text carries no class of its own.
 - Areas within one layer need not be contiguous or cover the document. Areas from different layers can overlap.
 - Within one layer, two areas are never separated by zero characters: an area that would touch or overlap another area of the same layer merges with it into one area, whose input is the combined original text and whose output is the combined result.
-- Two kinds of layer, by where their areas come from:
-  - **Manual layers:** the author creates a layer, selects a range, and adds an area to it, either a replacement (possibly empty, for a removal) or a classification. This stands in for what cleanup and classification models will later produce.
-  - **Edit session layers:** every change the author types is recorded as transformation areas in the current edit session's layer (see below).
-- Where a layer's areas come from makes no difference to how it composes: manual and edit session layers are the same thing in the stack.
+- There are no kinds of layer by where their areas come from. In the proof of concept every layer is made by the author; later, cleanup and classification models will make layers too, and those are the same thing in the stack.
+- The author adds areas to the active layer in two ways:
+  - **Typing:** every change typed into the text is recorded as transformation areas (see [Editing](#editing)).
+  - **Declaring an area:** selecting a range and adding a replacement (possibly empty, for a removal) or a classification. This is how the author makes, by hand, the kind of layer models will produce later.
 
 ### Composition
 
@@ -99,13 +99,14 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 - A classification layer has only the markings control, since its effect is the identity.
 - The marking for each layer is distinguishable from the others (colour per layer is enough for now), and hovering or selecting a marked range says which layer and area it belongs to, and for a transformation, what the other side is.
 
-### Edit sessions
+### Editing
 
-- The author's typing goes into the current edit session, which is the active layer. If the active layer is anything else, such as a manual layer just created, typing starts a new edit session on top of it.
-- The author can start a new session at any point, optionally naming it. Otherwise sessions get a timestamp label.
-- An edit session layer is an ordinary transformation layer: it can be put in any of the four states, so the author can see "what did I change this morning" in context, or preview the document without it.
-- Grouping typing into areas follows from areas in a layer never touching: an edit that touches or falls inside an area of the current session extends that area, and an edit with at least one untouched character between it and any other area is a new one. Timing and cursor movement don't matter, only position.
-- For example, starting from "Mary had a little lamb", with brackets showing the areas of the session:
+- Typing goes into the active layer when it is a transformation layer. When it is a classification layer, typing starts a new transformation layer on top of it, which becomes the active layer. The same holds later when the layer below is one a classifier model made.
+- The author can start a new layer at any point, optionally naming it. Otherwise layers started by typing get a timestamp label.
+- A layer of typed edits is an ordinary transformation layer: it can be put in any of the four states, so the author can see "what did I change this morning" in context, or preview the document without it.
+- Any transformation layer can be edited further, whoever or whatever made it, as long as it is the top of the stack. A layer further down is reopened by [forking](#forks) so that it is the top of the branch, editing it there, and replaying the layers above it.
+- Grouping typing into areas follows from areas in a layer never touching: an edit that touches or falls inside an area of the active layer extends that area, and an edit with at least one untouched character between it and any other area is a new one. Timing and cursor movement don't matter, only position.
+- For example, starting from "Mary had a little lamb", with brackets showing the areas of the active layer:
   - "Ma[dd]y had a little lamb": one area, input "r", output "dd".
   - "Ma[deleine] had a [small] lamb": the first area grows to input "ry", output "deleine", not two areas "Ma[d][eleine]"; "small" is a new area, since untouched text separates it.
   - "Ma[deleine] had a [small] [sheep]": "sheep" is a third area, because the space between it and "small" was never edited. Had the author erased and retyped that space, it would be one area, "[small sheep]", with input "little lamb".
@@ -118,7 +119,7 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 
 ### Reverting one area
 
-- From any transformation area, the author can revert it: this makes a new area in the current edit session whose input is the area's current output and whose output is its original input.
+- From any transformation area, the author can revert it: this makes a new area in the active layer (starting a new transformation layer if the active one is a classification layer) whose input is the area's current output and whose output is its original input.
 - The original area is unchanged and still shows in history; the revert area records which area it reverts.
 - Reverting is distinct from toggling a layer's effect: toggling is a view, reverting is an edit.
 
@@ -135,8 +136,8 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - AI of any kind: cleanup, classification, vocabulary, semantic search, and therefore the AI participation modes.
 - Cross-device live sessions, sync, offline reconciliation, a backend.
 - Accounts, authentication, multiple users, multiple documents or projects.
-- Editing pass types and presets, declared session purposes, input origin tracking. A session is just a session.
-- Revision coverage as a feature: a coverage pass is representable as a manual classification layer, which is enough to show the mechanism fits.
+- Editing pass types and presets, declared purposes, input origin tracking. A layer is just a layer.
+- Revision coverage as a feature: a coverage pass is representable as a classification layer, which is enough to show the mechanism fits.
 - Staleness ("changed since reviewed"), annotations and notes, relationships between passages, scene/chapter identities and moving them.
 - Prose-only filtering of commentary (hiding classified text from the view and export). See open questions.
 - Formatting, export formats beyond plain text, project export with metadata, mobile polish.
@@ -145,7 +146,7 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 
 Numbered for reference. Numbers are permanent: new questions get the next number, and decided ones keep theirs.
 
-- [x] **Q1. Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
+- [x] **Q1. Composition order.** Decided: an ordered stack, with no layer special because of where its areas came from (see [Composition](#composition)).
 - [x] **Q2. Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
 - [x] **Q3. Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
 - [x] **Q4. What counts as a dependency.** Decided: overlap, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; overlapping does.
@@ -160,16 +161,16 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q13. Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
 - [ ] **Q14. After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
 - [ ] **Q15. What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
-- [ ] **Q16. Edit sessions across branches.** Does switching branch end the current edit session and start a new one on the branch being switched to? Presumably yes, since a session's areas belong to one stack.
+- [ ] **Q16. Editing across branches.** Does switching branch mean typing goes into the top layer of the branch switched to? Presumably yes, since a layer's areas belong to one stack.
 - [ ] **Q17. Showing the tree.** How does the author see the branches, tell them apart, name them and switch? Possibly as little as a list with the fork point and what was changed, for the proof of concept.
 - [ ] **Q18. Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
-- [ ] **Q19. Session boundaries.** Explicit "new session" only, or also an idle timeout? Proposed: explicit only, plus a new session on each page load.
-- [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the current session extends it (see [Edit sessions](#edit-sessions)).
+- [ ] **Q19. When typing starts a new layer.** Beyond typing over a classification layer: only when the author asks, or also after an idle timeout, or on each page load? Proposed: when the author asks, plus on each page load.
+- [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
 - [ ] **Q21. Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
 - [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
-- [x] **Q25. Merging in manual layers.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
+- [x] **Q25. Merging in layers made by declaring areas.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
 - [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
 - [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
 
@@ -196,16 +197,16 @@ The visible text is a function of the layers and their states, computed by walki
 
 ### Persistence
 
-A local append-only log of operations (layer created, area added, state changed, session started), replayed on load, with occasional snapshots if replay gets slow. This also gives causal ordering for free, which the history and revert design depends on.
+A local append-only log of operations (layer created, area added, state changed), replayed on load, with occasional snapshots if replay gets slow. This also gives causal ordering for free, which the history and revert design depends on.
 
 ## Testing notes
 
 - The design notes' example: "I, um, think so" with a filler layer marking "um" (and its comma) shows correctly in all four states, including the zero-width marker in state 2.
 - A per-area override keeps one filler while the rest of its layer is applied, and survives a reload.
-- Two overlapping manual layers (a removal inside a replacement, and the reverse) give the same result each time they are toggled in any order, and never duplicate or lose text.
+- Two overlapping layers of declared areas (a removal inside a replacement, and the reverse) give the same result each time they are toggled in any order, and never duplicate or lose text.
 - Typing before, inside and after an area keeps the area on the right text.
-- An edit session in state 0 shows the document as it was before that session; in state 2 it marks every change made in it.
-- Reverting a replacement restores the original wording as a new area in the current session, with the original area still in history.
+- A layer of typed edits in state 0 shows the document as it was before that layer; in state 2 it marks every change made in it.
+- Reverting a replacement restores the original wording as a new area in the active layer, with the original area still in history.
 - Reverting a revert restores the replacement.
 - Export with every combination of markings on and off is byte-identical; export follows effect states and overrides.
 - Reloading the page restores the document, layers, states and overrides exactly.
