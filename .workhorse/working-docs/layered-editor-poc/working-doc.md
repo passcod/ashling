@@ -146,7 +146,7 @@ Exploratory. A classification layer at a fixed position in the stack describes t
 
 - A layer's areas are the net result of the edits that made it. Within the active layer, the individual edits are kept as a history, so the author has ordinary undo and redo while working, without that history being made of areas.
 - Undo and redo act on the active layer only. Undoing everything in it leaves it empty; changing anything beneath it is a matter for reverting, toggling or forking, not undo.
-- Once another layer is stacked on top, the history could be discarded, leaving only the areas, or kept. Keeping it might matter for replay: an area that conflicts as a whole might replay partly when taken edit by edit.
+- The history is kept once another layer is stacked on top, not discarded, unless keeping it imposes unacceptable constraints on the implementation. It may matter later for replay: an area that conflicts as a whole might replay partly when taken edit by edit.
 
 ### Reverting one area
 
@@ -208,7 +208,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
 - [x] **Q25. Merging in layers made by declaring areas.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
-- [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
+- [x] **Q26. Keeping a layer's edit history.** Decided: keep it for now, unless it imposes unacceptable constraints at implementation time.
 - [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
 - [x] **Q28. Forks that leave conflicts out.** Decided: not a separate thing. Every fork's replay stops where the document ceases to be computable, and forks are in (Q12).
 - [x] **Q29. Building on a branch in the proof of concept.** Decided: possible in the model, or at least not ruled out by it, but with no interface to do it.
