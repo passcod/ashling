@@ -88,6 +88,16 @@ Viewing a layer off isn't held up by some unrelated passage whose result can't b
 - Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
 - There is one kind of fork. Turning a layer off for editing is a fork that leaves the layer out; how far its replay gets depends only on what overlaps the layer.
 
+### Building on a branch
+
+What a fork can change decomposes into two things.
+
+- **Stacking layers.** On top of a branch, the author can add new layers, and can also try to apply an existing layer taken from anywhere in the tree, in any order, as long as the document remains computable.
+  - Applying an existing layer re-anchors its areas in the branch's text. Where spans don't apply cleanly, the author is shown which, and chooses for each which version to keep, or edits either to make it work.
+  - The applied layer is a new layer that records which layer it was applied from, like a replayed one.
+- **Editing a layer's contents.** A layer itself can be edited: areas or spans of them taken out, or changed. Editing a layer that isn't the top of the stack can't change it in place, since layers above are anchored in its output; it implicitly makes a new, edited copy of the layer and a fork with that copy in place of the original, and replays the layers above as any fork does.
+- Leaving a layer out, the simplest fork, is then just the case where the edited copy is empty. Reopening a layer for further typing (see [Editing](#editing)) is the case where the copy is edited by typing.
+
 ### Effect and markings
 
 - A transformation layer has two independent controls, giving the four states from the design notes:
@@ -164,7 +174,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q12. Forks in the proof of concept.** Decided: turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. A document that isn't wholly computable can't be edited, ever (see [Toggling](#toggling)).
 - [x] **Q13. Replay granularity for real forks.** Decided for the proof of concept: a fork's replay always stops at a layer boundary. The first layer that can't be wholly replayed is left out, with everything above it. Stopping inside a layer, edit by edit, may come later (see Q26).
 - [x] **Q14. After a conflict.** Decided: replay stops there, and what wasn't replayed stays only on the original branch. There is no resolving by hand and carrying on.
-- [ ] **Q15. What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
+- [x] **Q15. What a fork can change.** Decided: anything, decomposed into stacking layers (new ones, or existing ones from anywhere in the tree, as long as the document computes) and editing a layer's contents, which implicitly makes an edited copy and a fork (see [Building on a branch](#building-on-a-branch)).
 - [ ] **Q16. Editing across branches.** Does switching branch mean typing goes into the top layer of the branch switched to? Presumably yes, since a layer's areas belong to one stack.
 - [ ] **Q17. Showing the tree.** How does the author see the branches, tell them apart, name them and switch? Possibly as little as a list with the fork point and what was changed, for the proof of concept.
 - [ ] **Q18. Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
@@ -178,6 +188,8 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q26. Keeping a layer's edit history.** Once a layer is stacked upon, is its edit history discarded or kept? Kept, could replay use it to get further than area by area, and could the author browse it? Discarded, a layer is fully described by its areas, which is simpler to reason about.
 - [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
 - [x] **Q28. Forks that leave conflicts out.** Decided: not a separate thing. Every fork's replay stops where the document ceases to be computable, and forks are in (Q12).
+- [ ] **Q29. Building on a branch in the proof of concept.** Applying existing layers from elsewhere in the tree, with per-span choice or editing where they don't apply cleanly, and editing a layer's contents directly: in the proof of concept, or later? Leaving a layer out and reopening the top layer for typing are already in.
+- [ ] **Q30. Choosing between versions of a span.** When an applied layer's span doesn't apply cleanly and the author picks the branch's version, is that span dropped from the applied layer (its copy is edited), or kept and marked as not applied? The first keeps the rule that a branch is wholly computable without exceptions; the second keeps more of what the layer was.
 
 ## Implementation options
 
