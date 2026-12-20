@@ -160,7 +160,7 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - Editing pass types and presets, declared purposes, input origin tracking. A layer is just a layer.
 - Revision coverage as a feature: a coverage pass is representable as a classification layer, which is enough to show the mechanism fits.
 - Staleness ("changed since reviewed"), annotations and notes, relationships between passages, scene/chapter identities and moving them.
-- Prose-only filtering of commentary (hiding classified text from the view and export). See open questions.
+- Filtering by classification layer: showing only the text a classification layer marks, or everything except it. For commentary that is both a prose-only and a commentary-only view, but it applies to any classification layer. In a narrative with several points of view, a layer per character would give "only character A's parts" or "everything except character A's parts", which helps check continuity: does every character know this, or only A, and if only A, does anyone act on information they don't have?
 - Applying existing layers from elsewhere in the tree, and editing a layer's contents directly (see [Building on a branch](#building-on-a-branch)): possible in the model, with no interface for them.
 - Per-area overrides of a layer's effect.
 - Formatting, export formats beyond plain text, project export with metadata, mobile polish.
@@ -190,7 +190,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q19. When typing starts a new layer.** Decided: over a classification layer, when the author asks, and after an hour without edits; a page load has no effect (see [Editing](#editing)).
 - [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
 - [x] **Q21. Reverting when later edits overlap.** Decided: reverting happens only at the top of the active branch, and reverts an area's free spans: the whole area when it is wholly free, only the visible part when it is partly overlapped (see [Reverting one area](#reverting-one-area)).
-- [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
+- [x] **Q22. Prose-only filtering.** Decided: later work, generalised to filtering by any classification layer, both ways (see [Cut from the proof of concept](#cut-from-the-proof-of-concept)).
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
 - [x] **Q25. Merging in layers made by declaring areas.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
