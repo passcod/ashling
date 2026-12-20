@@ -219,10 +219,11 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q33. Floating layers and toggling.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. When a layer beneath a floating classification is toggled or forked out, a floating area's bounds may fall in text that is no longer there. Does it shrink to what remains, disappear when nothing remains, and does any of this count against the document being computable?
 - [ ] **Q34. Edits across a floating boundary.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. When an edit replaces text that straddles a floating area's boundary, does the new text fall inside the area, outside it, or split at some point? Likewise deleting all of an area's text: does the area remain as a zero-width point, or go?
 - [ ] **Q35. Cursor side when the boundary isn't visible.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. With the layer's markings off, the author can't choose a side. Which side does an insertion land on: inside, outside, or whichever side the cursor came from?
-- [ ] **Q36. Front end tooling.** Proposed: TypeScript, Vite, npm. Any preference for another package manager or bundler?
-- [ ] **Q37. UI outside the editor.** Proposed: plain DOM for the layer list and controls. Or a small framework (Svelte, Solid, Preact) from the start, since the layer list, states and preview controls are stateful?
-- [ ] **Q38. Building the bindings.** Build with cargo for the WebAssembly target and run the bindings generator directly from a `just` recipe, or use a packaging tool that wraps both? The direct route has fewer moving parts; the generator's version has to match the bindings crate's.
-- [ ] **Q39. Types across the boundary.** Generate TypeScript types from the Rust types crossing the boundary, or write them by hand? Generating keeps them in step; by hand is less machinery while the boundary is small.
+- [x] **Q36. Front end tooling.** Decided: TypeScript (with the TypeScript 7 compiler wherever possible), Vite, npm, oxlint.
+- [ ] **Q37. UI outside the editor.** Trade-offs in [UI framework](#ui-framework-q37). Leaning React as the safe choice, or Solid if updates get frequent; Svelte works against the TypeScript 7 and oxlint choices.
+- [ ] **Q38. Building the bindings.** Trade-offs in [Building the bindings](#building-the-bindings-q38). Leaning cargo and the generator directly from `just`, generating plain browser modules, with a watcher for development.
+- [x] **Q39. Types across the boundary.** Decided: generated wherever possible for the interface (see [Generating types](#generating-types-q39)).
+- [ ] **Q40. Type generation crate.** For the data types crossing the boundary: one that hooks into the bindings generator and serialisation directly, so declarations come out with the bindings, or one that writes standalone TypeScript files from a test or build step? The first is less plumbing; the second doesn't depend on the bindings generator at all.
 
 ## Implementation options
 
@@ -238,7 +239,8 @@ Proposed:
 
 - `crates/core`: the model, pure Rust, no WebAssembly or browser dependencies. Where nearly all the testing happens, including property tests for the composition, overlap and replay invariants.
 - `crates/wasm`: thin bindings exposing the core to JavaScript. No logic of its own beyond converting at the boundary.
-- `web/`: the front end, TypeScript, built with Vite, importing the bindings as a package built from `crates/wasm`. CodeMirror for the text; plain DOM for the rest (layer list, states, branch and preview controls) unless that gets unwieldy.
+- `web/`: the front end, TypeScript, built with Vite, importing the bindings as a package built from `crates/wasm`. CodeMirror for the text; a UI framework or plain DOM for the rest (Q37).
+- Front end tooling (Q36): TypeScript, type-checked with the native TypeScript 7 compiler wherever it can be; Vite; npm; oxlint.
 - `just` recipes to build the bindings and run the dev server; CI and Dependabot extended to cover the front end and the WebAssembly build.
 
 ### The editor boundary
@@ -249,6 +251,34 @@ The core is the source of truth; CodeMirror is a view of the core's projection.
 - Markings become CodeMirror decorations: marks over ranges, and widgets for zero-width markers. Which side of a boundary the cursor is on maps onto CodeMirror's notion of which side a position or widget associates with.
 - To keep typing smooth, the front end can let CodeMirror apply a typed change optimistically and reconcile with the core's answer, which for ordinary typing is the same text.
 - Positions cross the boundary as offsets in the projected text; the core maps them to atoms. Atom ids never leave the core.
+
+### UI framework (Q37)
+
+The editor itself is CodeMirror whatever we pick: it manages its own DOM and is mounted once, with the framework never re-rendering inside it. The framework only covers the layer list, layer states, new-layer and preview controls. Those update when the core answers an edit, which is not often in rendering terms, so speed hardly separates the options.
+
+- **React.** The most familiar and the largest ecosystem; any problem has been solved before. The core fits naturally as an external store it subscribes to. Heaviest of the options, and its re-rendering model is the least precise, neither of which matters at this size.
+- **Preact.** The React API at a fraction of the size, with signals for fine-grained updates. Smaller ecosystem; React libraries mostly work through a compatibility layer, with occasional friction.
+- **Solid.** Fine-grained reactivity without a virtual DOM, JSX syntax, small and fast. Smaller ecosystem and fewer people know it. Its JSX needs its own compile step, which Vite handles with a plugin.
+- **Svelte.** Small, pleasant, compiled. But components live in their own file format, which the TypeScript 7 compiler and oxlint don't fully understand: type-checking needs Svelte's own checker on the older compiler, and linting only covers part of each file. That cuts against Q36.
+- **Plain DOM.** No dependency at all. Fine for a list of layers with a few buttons each; becomes the problem once the controls grow state of their own.
+
+The JSX options (React, Preact, Solid) are plain TypeScript files, so they work with the TypeScript 7 compiler and oxlint as they are. Between them, React is the safe choice, and Solid the better fit if the UI outside the editor ends up updating a lot.
+
+### Building the bindings (Q38)
+
+Rust becomes a JavaScript package in two steps: compile to WebAssembly, then generate the JavaScript glue and type declarations with the bindings generator, whose version must match the bindings crate exactly. Optionally a third: shrink the output with an optimiser.
+
+- **A packaging tool that wraps the steps.** One command; it fetches the matching generator itself and writes a ready-made npm package. But it is another tool between us and the build, whose maintenance has been uncertain since the WebAssembly working group that kept it was wound down, and it does less than its packaging suggests.
+- **Cargo and the generator directly, from a `just` recipe.** Every step visible, nothing extra installed beyond the generator, pinned to the version in the lockfile (the recipe can read it from there and refuse a mismatch). The most moving parts written down, the fewest running.
+- **A Vite plugin that runs the build.** Rebuilds the bindings when the Rust changes during development, all from the dev server. Adds a plugin, typically a thin and lightly maintained one, on top of one of the above.
+
+Separately, the generated module can be in the form for bundlers, which Vite then needs a plugin to load, or the form for plain browser modules, which exposes an explicit initialisation call and loads in Vite as is.
+
+The direct route, generating for plain browser modules, with a file watcher rebuilding the bindings while the Vite dev server reloads the front end, seems the most robust: no plugins, nothing hidden.
+
+### Generating types (Q39)
+
+Generated wherever the interface allows. The bindings generator already writes TypeScript declarations for exported functions and classes. For the data crossing the boundary (projection, markings, layer list, operations), the types are plain serialisable Rust types; a crate that derives TypeScript declarations from them alongside their serialisation keeps both sides in step (Q40).
 
 ### Persistence location
 
