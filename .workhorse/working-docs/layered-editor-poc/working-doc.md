@@ -49,23 +49,28 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 
 - A span of an area is **overlapped** where some area in a layer above it affects the same text, and **free** where no area above it does.
 - Where none of the layers above a given layer has an area, text passes up through them unchanged, character for character.
-- A free span of an area can be meaningfully turned on and off from the top of the stack: nothing above was written against it.
-- An overlapped span can't be turned on or off without first taking away the intervening layers, because something above was written against what it did.
+- Toggling a free span has a result that can be computed from the top of the stack: nothing above was written against it, so the text above carries up unchanged.
+- Toggling an overlapped span has no computable result without first taking away the intervening layers, because something above was written against what it did.
 - Zero-width points follow from what an area affects. Where a lower area removed text, the zero-width point it leaves is overlapped only by an area above that spans across it; one that merely starts or ends there doesn't overlap it. An insertion's input is empty, so it affects no text below it and overlaps nothing there, wherever it lands.
 - So an area depends on a lower area exactly where it overlaps it. The granularity is the character, not the area, paragraph or layer.
 
 To picture it, lay each layer out as a strip running from the beginning of the document to the end, with its areas as segments where they fall, and the strips in stack order. A segment is overlapped wherever a strip above has a segment over the same stretch, and free otherwise. This illustration (of revision passes, but the shape is the same for any layers) is a picture of the concept, not of a feature:
 
 ![Illustrative layer strips: one row per layer, segments where each layer has areas, along the manuscript from beginning to end](layer-strips.jpg)
-- Turning a layer's effect off comes in two flavours, with different rules: for editing, and for viewing.
-- **For editing**, turning a layer off makes a new branch without it: a [fork](#forks) that leaves the layer out, with everything above replayed. This is only allowed when nothing above depends on any of the layer's areas, so the replay is always complete; likewise an area's override to unapplied. Otherwise the control is unavailable for editing, and says which layers and areas are in the way. The new branch becomes active and the author carries on writing in it.
+
+### Toggling
+
+- Every layer and every area can always be toggled. What varies is the result: it is wholly computable when everything the toggle changes is free, and partly computable when some of it is overlapped.
+- An area that is free in some spans and overlapped in others toggles in all of them; its result is computable in the free spans and not in the overlapped ones. The area itself stays whole in its layer.
+- Where the result is computable, the text above carries up identically. Where it isn't, that span stops at the last layer that replayed cleanly there, and shows the conflict.
+- **For viewing**, a toggle shows its result, wholly or partly computed, as a read-only [preview](#previewing-down-the-stack).
+- **For editing**, turning a layer off makes a new branch without it, with everything above replayed: a [fork](#forks) that leaves the layer out. When the result is wholly computable, the branch has every layer above; when it is only partly computable, the fork keeps what replays cleanly. The new branch becomes active and the author carries on writing in it.
 - There is no turning it back on in that branch: the layer doesn't exist there. The original branch still has it, and switching back to it is how the author gets it back.
-- **For viewing**, the author can look at the document with any layer off, whatever depends on it, through a [preview](#previewing-down-the-stack). The view is read-only.
 - Markings can always be toggled, since they never change the text.
 
 ### Previewing down the stack
 
-Viewing a layer off must not be blocked just because some unrelated passage can't be replayed without it.
+Viewing a layer off isn't held up by some unrelated passage whose result can't be computed without it.
 
 - Turning a layer off for viewing creates a temporary fork in the background: the stack without that layer, with everything above replayed onto it.
 - Unlike a real fork, replay doesn't stop at the first conflict. It works at the granularity of [dependencies](#dependencies-between-layers), down to the character: wherever the turned-off layer's areas are free, the text is carried up identically and shown fully replayed. Where they are overlapped, that span stops at the last layer that replayed cleanly there, and is marked as such.
@@ -82,7 +87,7 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 - One branch is active at a time: it is what the editor shows, where edits go, and what is exported. The author can switch between branches.
 - Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
 - Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
-- Turning a layer off for editing is the special case of a fork where nothing conflicts. Where a layer can't be turned off for editing because of what depends on it, a general fork without it is the way to edit as if it were off: it keeps everything that replays cleanly, and the author carries on from there.
+- Turning a layer off for editing is a fork that leaves the layer out. When its result is wholly computable, nothing conflicts and the fork has every layer above; otherwise the fork keeps everything that replays cleanly, and the author carries on from there.
 
 ### Effect and markings
 
@@ -148,16 +153,16 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 
 - [x] **Q1. Composition order.** Decided: an ordered stack, with no layer special because of where its areas came from (see [Composition](#composition)).
 - [x] **Q2. Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
-- [x] **Q3. Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
+- [x] **Q3. Toggling a lower layer under an upper one.** Decided: always possible; the result is computable where the layer's areas are free and not where they are overlapped (see [Toggling](#toggling)).
 - [x] **Q4. What counts as a dependency.** Decided: overlap, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; overlapping does.
 - [x] **Q5. Overlap at zero-width points.** Decided: a removal's zero-width point is overlapped only by an area spanning across it, and an insertion overlaps nothing below it (see [Dependencies between layers](#dependencies-between-layers)).
-- [ ] **Q6. Partly overlapped areas.** An area can be free in one place and overlapped in another. Can the author toggle the free part, splitting the area, or is the area toggleable only when it is free entirely?
-- [x] **Q7. Editing through a partly unapplied view.** Decided: a layer can be turned off for editing only when nothing above depends on it; otherwise viewing it off is a read-only [preview](#previewing-down-the-stack), and editing as if it were off is done by forking.
+- [x] **Q6. Partly overlapped areas.** Decided: the area toggles, and its result is computable in its free spans and not in its overlapped ones; the area stays whole in its layer (see [Toggling](#toggling)).
+- [x] **Q7. Editing through a partly unapplied view.** Decided: viewing a layer off is a read-only [preview](#previewing-down-the-stack); editing with it off is a fork that leaves it out (see [Toggling](#toggling)).
 - [x] **Q8. Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
 - [ ] **Q9. Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
 - [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the opacity picture gives, down to the character.
 - [x] **Q11. Viewport-scoped replay.** Decided: an implementation detail. Replay is independent span by span, so replaying only what is in view gives the same result as replaying everything (see [Projection](#projection)).
-- [ ] **Q12. Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether general forks, which can stop at a conflict and leave layers behind, are in too, or a follow-up. Without them, a layer with dependants above it can be previewed off but never edited off.
+- [ ] **Q12. Forks in the proof of concept.** Turning a layer off for editing makes a branch, so branches, switching between them and some view of the tree are in. What remains is whether editing on a partly computable result, where the fork leaves conflicting layers behind, is in too, or whether for now editing a layer off needs a wholly computable result. Without it, a layer with something overlapping it can be previewed off but not edited off.
 - [ ] **Q13. Replay granularity for real forks.** Previews replay down to the character. For a real fork, replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
 - [ ] **Q14. After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
 - [ ] **Q15. What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
