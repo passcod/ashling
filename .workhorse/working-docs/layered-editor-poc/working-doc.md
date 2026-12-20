@@ -40,6 +40,24 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 
 - Layers form an ordered stack. Each layer transforms the output of the layers below it, in their current states, and its areas are anchored in that text.
 - "The input as seen by this layer" is therefore the projection of everything beneath it.
+- New layers go on top. Moving a layer elsewhere in the stack isn't meaningful enough to build for the proof of concept, but nothing in the model should rule it out; it would likely be a [fork](#forks) in which the layer is inserted at a lower point and the rest replayed.
+
+### Dependencies between layers
+
+- An area depends on a lower area when its range in the composed text touches what the lower area did: it covers or borders text the lower area produced, or the point where the lower area removed text.
+- A layer's effect can be turned off only when nothing above it depends on any of its areas; likewise an area's override to unapplied. Otherwise the control is unavailable, and says which layers and areas are in the way.
+- Markings can always be toggled, since they never change the text.
+
+### Forks
+
+Exploratory, from discussion: the way through when a layer can't be turned off in place.
+
+- A fork takes the stack at a point, changes it there (most simply: leaves a layer out), then replays the layers above in order, re-anchoring their areas in the new text, until a layer has an area that conflicts.
+- The original stack is left intact; the fork becomes a branch of it. Forking repeatedly gives a tree of stacks, which is an undo/redo tree for the layers themselves.
+- One branch is active at a time: it is what the editor shows, where edits go, and what is exported. The author can switch between branches.
+- Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
+- Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
+- Forks may also settle editing through a partly unapplied view: to edit the document as if a layer were off, fork without it and edit on the fork. Effect toggles then stay pure views, and edits only ever land at the top of the active branch with every layer in it applied.
 
 ### Effect and markings
 
@@ -91,13 +109,20 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 ## Open questions
 
 - [x] **Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
-- [ ] **Stack order.** Is a layer's position fixed when it is created (the top of the stack), or can the author move layers? Moving a layer below another changes the text its areas were anchored in, so this interacts with the next question.
-- [ ] **Toggling a lower layer under an upper one.** If an upper area's input was produced by a lower area, and the lower area is unapplied, what does the upper area do? Options: it becomes dormant and says so; it applies to whatever now occupies its anchors; it forces the lower one on. Whatever we choose must never silently reintroduce or drop text.
-- [ ] **Editing through a partly unapplied view.** If the author types while some layer is unapplied (looking at the original "um"), and edits inside text that only exists in that view, where does the edit land and what happens when the layer is reapplied? Simplest answer for the proof of concept: editing is only allowed while every layer is in an applied state (2 or 3) or overridden consistently, and the other states are read-only inspection. Is that acceptable, or is editing in any view part of the idea?
+- [x] **Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
+- [x] **Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
+- [ ] **What counts as a dependency.** The rule above says "covers or borders". Is bordering right, or too strict? An area that ends exactly where a lower area removed text may or may not care whether that text comes back. Too loose and toggling reintroduces text inside an area; too strict and almost nothing can be turned off.
+- [ ] **Editing through a partly unapplied view.** If the author types while some layer is unapplied (looking at the original "um"), where does the edit land and what happens when the layer is reapplied? Proposed: editing only happens with every layer in the active branch applied (states 2 or 3), other states are read-only inspection, and editing "as if a layer were off" is done by forking without it.
+- [ ] **Forks in the proof of concept.** In, or a follow-up? Without them, a layer with dependants above it can never be turned off, which is a large part of what makes layers useful; with them, the proof of concept grows a branch tree and its navigation.
+- [ ] **Replay granularity.** Replay whole layers and stop at the first layer with a conflicting area (keeps every replayed layer complete and coherent), or replay area by area, carrying the clean ones and setting the conflicting ones aside (gets further, but splits layers)?
+- [ ] **After a conflict.** Do the layers from the conflict upwards just stay on the original branch, or can the author resolve the conflicting area by hand and carry on replaying?
+- [ ] **What a fork can change.** Leaving a layer out is the obvious one. Also an area left out, a layer moved, or a layer replaced by an edited copy?
+- [ ] **Edit sessions across branches.** Does switching branch end the current edit session and start a new one on the branch being switched to? Presumably yes, since a session's areas belong to one stack.
+- [ ] **Showing the tree.** How does the author see the branches, tell them apart, name them and switch? Possibly as little as a list with the fork point and what was changed, for the proof of concept.
 - [ ] **Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
 - [ ] **Session boundaries.** Explicit "new session" only, or also an idle timeout? Proposed: explicit only, plus a new session on each page load.
 - [ ] **Keystroke grouping.** How do we group typing into areas: merge while contiguous, break on cursor jump, break on pause? What happens when the author edits inside an area of the current session: extend that area, or a new area on top?
-- [ ] **Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it?
+- [ ] **Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
 - [ ] **Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
 - [ ] **Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
@@ -114,6 +139,10 @@ Areas must survive edits elsewhere without stale offsets, and deleted text must 
 - **Offset rebasing.** Store offsets and rebase every area through each operation. Simpler to start, but every operation touches every area, and zero-width and deleted ranges are awkward.
 
 Atom ids look like the better fit, since the "no base text, everything is a layer" choice already means every character has an originating area.
+
+### Branches
+
+Branches share everything below their fork point, so the tree is naturally a persistent structure: each branch is a parent branch, a fork point, the change made there, and its own layers above. With atom ids, replaying a layer means resolving its areas' anchors against the new text: an area conflicts when an atom it needs isn't there, or its input no longer matches what it recorded. Dependencies for the turn-off check fall out of the same information, by asking which areas above reference atoms a given area produced or bordered.
 
 ### Projection
 
