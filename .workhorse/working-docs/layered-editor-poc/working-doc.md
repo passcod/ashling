@@ -118,8 +118,8 @@ What a fork can change decomposes into two things. Beyond leaving a layer out an
 
 - Typing goes into the active layer when it is a transformation layer. When it is a classification layer, typing starts a new transformation layer on top of it, which becomes the active layer. The same holds later when the layer below is one a classifier model made.
 - The author can start a new layer at any point, optionally naming it. Otherwise layers started by typing get a timestamp label.
-- Loading the page also starts a new layer: the first thing typed after a load goes into a new transformation layer on top, not the one that was active before.
-- So does an idle hour: the first thing typed an hour or more after the last edit to the active layer goes into a new transformation layer on top.
+- An idle hour also starts a new layer: the first thing typed an hour or more after the last edit to the active layer goes into a new transformation layer on top.
+- Reloading the page has no effect on layers, so a reload is a harmless way to clear transient trouble without changing the author's experience.
 - A layer of typed edits is an ordinary transformation layer: it can be put in any of the four states, so the author can see "what did I change this morning" in context, or preview the document without it.
 - Any transformation layer can be edited further, whoever or whatever made it, as long as it is the top of the stack. A layer further down is reopened by [forking](#forks) so that it is the top of the branch, editing it there, and replaying the layers above it.
 - Grouping typing into areas follows from areas in a layer never touching: an edit that touches or falls inside an area of the active layer extends that area, and an edit with at least one untouched character between it and any other area is a new one. Timing and cursor movement don't matter, only position.
@@ -183,7 +183,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q16. Editing across branches.** Decided: switching branch makes the top layer of the branch switched to the active layer.
 - [x] **Q17. Showing the tree.** Decided: nothing in the proof of concept.
 - [x] **Q18. Overrides when a layer's state changes.** Decided: an override would keep its state, but per-area overrides are out of the proof of concept.
-- [x] **Q19. When typing starts a new layer.** Decided: over a classification layer, when the author asks, on each page load, and after an hour without edits (see [Editing](#editing)).
+- [x] **Q19. When typing starts a new layer.** Decided: over a classification layer, when the author asks, and after an hour without edits; a page load has no effect (see [Editing](#editing)).
 - [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
 - [ ] **Q21. Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it? Forking below the area is an alternative if forks are in.
 - [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
