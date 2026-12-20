@@ -1,0 +1,327 @@
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import type {
+  Editor as Core,
+  Kind,
+  LayerId,
+  LayerView,
+  Mark,
+  Op,
+  View,
+} from "./pkg/ashling_wasm.js";
+import { createEditor, type Change, type Editor } from "./editor.js";
+import type { Session } from "./session.js";
+
+const REFUSALS: Record<string, string> = {
+  notEditable: "The document can't be edited while a layer is unapplied.",
+  outOfRange: "That range is outside the text.",
+  empty: "That changes nothing.",
+  notActive: "Only the active layer and floating classification layers can be added to.",
+  noSuchLayer: "That layer isn't in this branch.",
+  noSuchArea: "That area no longer exists.",
+  wrongKind: "That layer is of the wrong kind for this.",
+  needsTransformationLayer: "Start a transformation layer first.",
+  nothingToRevert: "No part of that area is free to revert.",
+  nothingUnapplied: "No layer is unapplied.",
+  nothingToUndo: "Nothing to undo in the active layer.",
+  nothingToRedo: "Nothing to redo in the active layer.",
+  partlyComputable: "Export isn't available while part of the text can't be computed.",
+};
+
+// spec: LST#markings
+/** A distinct colour per layer: hues spread by the golden angle. */
+export function colour(layer: LayerId): string {
+  return `oklch(0.62 0.17 ${(layer * 137.508) % 360})`;
+}
+
+function quote(text: string): string {
+  return text === "" ? "nothing" : `“${text}”`;
+}
+
+function stateLabel(layer: LayerView): string {
+  return layer.kind === "classification"
+    ? layer.floating
+      ? "floating classification"
+      : "fixed classification"
+    : `state ${layer.applied ? (layer.shown ? 2 : 3) : layer.shown ? 1 : 0}`;
+}
+
+type NewKind = "transformation" | "fixed" | "floating";
+
+export function App(props: { session: Session }) {
+  const session = props.session;
+  const [view, setView] = createSignal<View>(session.view());
+  const [message, setMessage] = createSignal<string>();
+  const [selection, setSelection] = createSignal({ from: 0, to: 0 });
+  const [replacement, setReplacement] = createSignal("");
+  const [newKind, setNewKind] = createSignal<NewKind>("transformation");
+  const [newName, setNewName] = createSignal("");
+  let editor: Editor | undefined;
+  let host: HTMLDivElement | undefined;
+
+  const layerById = createMemo(() => new Map(view().layers.map((l) => [l.id, l])));
+  const active = createMemo(() => view().layers.find((l) => l.active));
+  const preview = createMemo(() => !view().editable);
+
+  const refresh = () => {
+    const next = session.view();
+    setView(next);
+    editor?.sync(next);
+  };
+
+  const act = (action: (core: Core) => Op[]) => {
+    const refusal = session.run(action);
+    setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
+    refresh();
+    editor?.focus();
+  };
+
+  const describe = (mark: Mark): string => {
+    const layer = layerById().get(mark.layer);
+    const area = layer?.areas[mark.area];
+    if (!layer || !area) return "";
+    if (layer.kind === "classification") return `${layer.label}: ${quote(area.input)}`;
+    const shown = layer.applied ? area.output : area.input;
+    const other = layer.applied ? area.input : area.output;
+    return `${layer.label}, area ${mark.area + 1}: ${quote(shown)}, ${layer.applied ? "was" : "becomes"} ${quote(other)}`;
+  };
+
+  // spec: LST#markings
+  const underCursor = createMemo(() => {
+    const { from, to } = selection();
+    return view().marks.filter((m) =>
+      from === to ? m.from <= from && from <= m.to : m.from < to && from < m.to,
+    );
+  });
+
+  onMount(() => {
+    editor = createEditor(host!, {
+      changes(changes: Change[], side) {
+        const now = Date.now();
+        let refusal: string | undefined;
+        for (const c of changes) {
+          refusal = session.run((core) => core.change(c.from, c.to, c.text, now, side)) ?? refusal;
+        }
+        setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
+        refresh();
+      },
+      undo: () => act((core) => core.undo()),
+      redo: () => act((core) => core.redo()),
+      selection: (from, to) => setSelection({ from, to }),
+      colour,
+      describe,
+    });
+    editor.sync(view());
+    editor.focus();
+  });
+  onCleanup(() => editor?.destroy());
+
+  const startLayer = (event: SubmitEvent) => {
+    event.preventDefault();
+    const kind: Kind = newKind() === "transformation" ? "transformation" : "classification";
+    const name = newName().trim() || undefined;
+    act((core) => core.newLayer(kind, newKind() === "floating", name, Date.now()));
+    setNewName("");
+  };
+
+  // spec: EDT#declaring-areas
+  const declare = (layer?: LayerId, output?: string) => {
+    const { from, to } = selection();
+    act((core) => core.declare(from, to, layer, output, Date.now()));
+  };
+
+  // spec: DOC#export
+  const exportText = () => {
+    const text = session.export();
+    if (text === undefined) {
+      setMessage(REFUSALS.partlyComputable);
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    link.download = "ashling.txt";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const clear = async () => {
+    if (!confirm("Start a new, empty document? The current one is deleted.")) return;
+    await session.clear();
+    refresh();
+  };
+
+  return (
+    <div class="app">
+      <header class="bar">
+        <h1>Ashling</h1>
+        <button disabled={!view().canUndo} onClick={() => act((core) => core.undo())}>
+          Undo
+        </button>
+        <button disabled={!view().canRedo} onClick={() => act((core) => core.redo())}>
+          Redo
+        </button>
+        <button disabled={view().hidden.length > 0} onClick={exportText}>
+          Export text
+        </button>
+        <span class="spacer" />
+        <button class="quiet" onClick={clear}>
+          New document
+        </button>
+      </header>
+      <Show when={preview()}>
+        <div class="preview-banner" role="status">
+          <span>
+            Preview, read only.
+            <Show when={view().hidden.length > 0}>
+              {" "}
+              {view().hidden.length} {view().hidden.length === 1 ? "passage" : "passages"} can't be
+              computed and {view().hidden.length === 1 ? "is" : "are"} hidden.
+            </Show>
+          </span>
+          <button onClick={() => act((core) => core.fork())}>Fork without unapplied layers</button>
+          <button onClick={() => act((core) => core.leavePreview())}>Leave preview</button>
+        </div>
+      </Show>
+      <Show when={message()}>
+        <div class="message" role="alert">
+          {message()}
+        </div>
+      </Show>
+      <main class="workspace">
+        <div class="editor" ref={(el) => (host = el)} />
+        <aside class="panel">
+          <section>
+            <h2>Selection</h2>
+            <Show
+              when={selection().from !== selection().to}
+              fallback={<p class="hint">Select text to declare an area.</p>}
+            >
+              <Show when={active()?.kind === "transformation"}>
+                <form
+                  class="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    declare(undefined, replacement());
+                    setReplacement("");
+                  }}
+                >
+                  <input
+                    placeholder="Replace with (may be empty)"
+                    value={replacement()}
+                    onInput={(e) => setReplacement(e.currentTarget.value)}
+                  />
+                  <button disabled={preview()}>Replace</button>
+                </form>
+              </Show>
+              <Show when={active()?.kind === "classification"}>
+                <button disabled={preview()} onClick={() => declare()}>
+                  Classify as {active()?.label}
+                </button>
+              </Show>
+            </Show>
+            <For each={underCursor()}>
+              {(mark) => {
+                const layer = () => layerById().get(mark.layer);
+                return (
+                  <div class="area" style={{ "--c": colour(mark.layer) }}>
+                    <span>{describe(mark)}</span>
+                    <Show when={layer()?.kind === "transformation"}>
+                      <button
+                        disabled={preview()}
+                        onClick={() =>
+                          act((core) => core.revert(mark.layer, mark.area, Date.now()))
+                        }
+                      >
+                        Revert
+                      </button>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </section>
+          <section>
+            <h2>New layer</h2>
+            <form class="new-layer" onSubmit={startLayer}>
+              <select
+                value={newKind()}
+                onChange={(e) => setNewKind(e.currentTarget.value as NewKind)}
+              >
+                <option value="transformation">Transformation</option>
+                <option value="fixed">Fixed classification</option>
+                <option value="floating">Floating classification</option>
+              </select>
+              <input
+                placeholder="Name (optional)"
+                value={newName()}
+                onInput={(e) => setNewName(e.currentTarget.value)}
+              />
+              <button>Start</button>
+            </form>
+          </section>
+          <section>
+            <h2>Layers</h2>
+            <Show when={view().layers.length === 0}>
+              <p class="hint">Type to start the first layer.</p>
+            </Show>
+            <ol class="layers">
+              <For each={view().layers.toReversed()}>
+                {(layer) => (
+                  <li classList={{ active: layer.active }} style={{ "--c": colour(layer.id) }}>
+                    <div class="layer-head">
+                      <span class="swatch" />
+                      <span class="label">{layer.label}</span>
+                      <Show when={layer.active}>
+                        <span class="tag">active</span>
+                      </Show>
+                    </div>
+                    <div class="layer-meta">
+                      {stateLabel(layer)}, {layer.areas.length}{" "}
+                      {layer.areas.length === 1 ? "area" : "areas"}
+                      <Show when={layer.origin !== undefined}>
+                        , replayed from {layer.originLabel}
+                      </Show>
+                    </div>
+                    <div class="layer-controls">
+                      <Show when={layer.kind === "transformation"}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={layer.applied}
+                            onChange={(e) => {
+                              const checked = e.currentTarget.checked;
+                              act((core) => core.setState(layer.id, checked, layer.shown));
+                            }}
+                          />
+                          applied
+                        </label>
+                      </Show>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={layer.shown}
+                          onChange={(e) => {
+                            const checked = e.currentTarget.checked;
+                            act((core) => core.setState(layer.id, layer.applied, checked));
+                          }}
+                        />
+                        marked
+                      </label>
+                      <Show when={layer.floating}>
+                        <button
+                          disabled={preview() || selection().from === selection().to}
+                          onClick={() => declare(layer.id)}
+                        >
+                          Classify selection
+                        </button>
+                      </Show>
+                    </div>
+                  </li>
+                )}
+              </For>
+            </ol>
+          </section>
+        </aside>
+      </main>
+    </div>
+  );
+}

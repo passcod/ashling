@@ -1,0 +1,311 @@
+import {
+  Annotation,
+  Compartment,
+  EditorSelection,
+  EditorState,
+  StateEffect,
+  StateField,
+  type Range,
+} from "@codemirror/state";
+import {
+  Decoration,
+  EditorView,
+  WidgetType,
+  hoverTooltip,
+  keymap,
+  type DecorationSet,
+} from "@codemirror/view";
+import { defaultKeymap } from "@codemirror/commands";
+import type { Boundary, LayerId, Mark, Side, View } from "./pkg/ashling_wasm.js";
+
+export interface Change {
+  from: number;
+  to: number;
+  text: string;
+}
+
+export interface Host {
+  /** Sends typed changes, in the order to apply them, to the core. */
+  changes(changes: Change[], side: Side | undefined): void;
+  undo(): void;
+  redo(): void;
+  selection(from: number, to: number): void;
+  colour(layer: LayerId): string;
+  describe(mark: Mark): string;
+}
+
+/** A cursor sitting at a floating classification boundary, before or after it in text order. */
+interface Slot {
+  pos: number;
+  side: Side;
+}
+
+const fromCore = Annotation.define<boolean>();
+const setDecorations = StateEffect.define<DecorationSet>();
+const setSlot = StateEffect.define<Slot | null>();
+
+const decorations = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setDecorations)) return e.value;
+    return value.map(tr.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const slot = StateField.define<Slot | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setSlot)) return e.value;
+    if (value && (tr.docChanged || tr.selection)) return null;
+    return value;
+  },
+});
+
+class MarkerWidget extends WidgetType {
+  constructor(
+    readonly colour: string,
+    readonly title: string,
+  ) {
+    super();
+  }
+  override eq(other: MarkerWidget): boolean {
+    return other.colour === this.colour && other.title === this.title;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "zero-width";
+    el.style.setProperty("--c", this.colour);
+    el.title = this.title;
+    return el;
+  }
+}
+
+class HiddenWidget extends WidgetType {
+  constructor(readonly size: number) {
+    super();
+  }
+  override eq(other: HiddenWidget): boolean {
+    return other.size === this.size;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "hidden-span";
+    const what = this.size === 1 ? "1 character" : `${this.size} characters`;
+    el.title = `Not computable with these layers unapplied: about ${what} hidden`;
+    const bar = document.createElement("span");
+    bar.className = "hidden-bar";
+    bar.style.width = `${Math.min(16, 1 + Math.sqrt(this.size))}em`;
+    el.append(bar, `${this.size} hidden`);
+    return el;
+  }
+}
+
+class BoundaryWidget extends WidgetType {
+  constructor(
+    readonly start: boolean,
+    readonly colour: string,
+  ) {
+    super();
+  }
+  override eq(other: BoundaryWidget): boolean {
+    return other.start === this.start && other.colour === this.colour;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = this.start ? "boundary start" : "boundary end";
+    el.style.setProperty("--c", this.colour);
+    return el;
+  }
+}
+
+function boundariesAt(view: View | undefined, pos: number): Boundary[] {
+  return view?.boundaries.filter((b) => b.at === pos) ?? [];
+}
+
+/** The side of the boundary at the cursor where nothing chose one: outside the area. */
+function outside(boundary: Boundary): Side {
+  return boundary.start ? "before" : "after";
+}
+
+export interface Editor {
+  sync(view: View): void;
+  focus(): void;
+  destroy(): void;
+}
+
+export function createEditor(parent: HTMLElement, host: Host): Editor {
+  const readOnly = new Compartment();
+  let current: View | undefined;
+
+  const build = (state: EditorState): DecorationSet => {
+    const view = current;
+    if (!view) return Decoration.none;
+    const ranges: Range<Decoration>[] = [];
+    for (const mark of view.marks) {
+      const colour = host.colour(mark.layer);
+      const title = host.describe(mark);
+      if (mark.from === mark.to) {
+        ranges.push(
+          Decoration.widget({ widget: new MarkerWidget(colour, title), side: 1 }).range(mark.from),
+        );
+      } else {
+        ranges.push(
+          Decoration.mark({
+            class: "marked",
+            attributes: { style: `--c: ${colour}`, title },
+          }).range(mark.from, mark.to),
+        );
+      }
+    }
+    for (const h of view.hidden) {
+      ranges.push(Decoration.widget({ widget: new HiddenWidget(h.size), side: 1 }).range(h.at));
+    }
+    const at = state.field(slot);
+    for (const b of view.boundaries) {
+      // The widget goes on the far side of the cursor from where the cursor sits.
+      const side = at && at.pos === b.at ? at.side : outside(b);
+      ranges.push(
+        Decoration.widget({
+          widget: new BoundaryWidget(b.start, host.colour(b.layer)),
+          side: side === "before" ? 1 : -1,
+        }).range(b.at),
+      );
+    }
+    return Decoration.set(ranges, true);
+  };
+
+  const redraw = (cm: EditorView) => {
+    cm.dispatch({
+      effects: setDecorations.of(build(cm.state)),
+      annotations: fromCore.of(true),
+    });
+  };
+
+  // spec: EDT#cursor-at-a-floating-boundary
+  const step = (direction: 1 | -1) => (cm: EditorView) => {
+    const sel = cm.state.selection.main;
+    if (!sel.empty) return false;
+    const here = boundariesAt(current, sel.head);
+    if (here.length === 0) return false;
+    const side = cm.state.field(slot)?.side ?? outside(here[0]!);
+    if (direction === 1 && side === "before") {
+      cm.dispatch({ effects: setSlot.of({ pos: sel.head, side: "after" }) });
+      redraw(cm);
+      return true;
+    }
+    if (direction === -1 && side === "after") {
+      cm.dispatch({ effects: setSlot.of({ pos: sel.head, side: "before" }) });
+      redraw(cm);
+      return true;
+    }
+    const next = sel.head + direction;
+    if (next < 0 || next > cm.state.doc.length) return false;
+    cm.dispatch({ selection: EditorSelection.cursor(next) });
+    return true;
+  };
+
+  const cm = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: "",
+      extensions: [
+        decorations,
+        slot,
+        readOnly.of(EditorState.readOnly.of(false)),
+        EditorView.lineWrapping,
+        EditorView.theme({
+          ".cm-scroller": { fontFamily: "Georgia, serif", fontSize: "17px", lineHeight: "1.7" },
+        }),
+        keymap.of([
+          { key: "ArrowRight", run: step(1) },
+          { key: "ArrowLeft", run: step(-1) },
+          // spec: EDT#undo-and-redo
+          { key: "Mod-z", run: () => (host.undo(), true), preventDefault: true },
+          { key: "Mod-Shift-z", run: () => (host.redo(), true), preventDefault: true },
+          { key: "Mod-y", run: () => (host.redo(), true), preventDefault: true },
+          ...defaultKeymap,
+        ]),
+        hoverTooltip((_view, pos) => {
+          const marks = current?.marks.filter((m) => m.from <= pos && pos <= m.to) ?? [];
+          if (marks.length === 0) return null;
+          return {
+            pos,
+            create: () => {
+              const dom = document.createElement("div");
+              dom.className = "mark-tooltip";
+              for (const m of marks) {
+                const line = document.createElement("div");
+                line.style.setProperty("--c", host.colour(m.layer));
+                line.textContent = host.describe(m);
+                dom.append(line);
+              }
+              return { dom };
+            },
+          };
+        }),
+        EditorView.updateListener.of((update) => {
+          if (update.selectionSet) {
+            const sel = update.state.selection.main;
+            host.selection(sel.from, sel.to);
+          }
+        }),
+      ],
+    }),
+    dispatchTransactions(trs, target) {
+      for (const tr of trs) {
+        if (!tr.docChanged || tr.annotation(fromCore)) {
+          const before = target.state.selection.main.head;
+          target.update([tr]);
+          const head = target.state.selection.main.head;
+          const here = boundariesAt(current, head);
+          if (tr.selection && here.length > 0 && !tr.effects.some((e) => e.is(setSlot))) {
+            const side: Side =
+              before < head ? "before" : before > head ? "after" : outside(here[0]!);
+            target.dispatch({ effects: setSlot.of({ pos: head, side }) });
+            redraw(target);
+          }
+          continue;
+        }
+        const at = target.state.field(slot);
+        const changes: Change[] = [];
+        tr.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+          changes.push({ from, to, text: inserted.toString() });
+        });
+        const side = at && changes.some((c) => c.from === at.pos) ? at.side : undefined;
+        // Applied here at once, then reconciled with the core's projection.
+        target.update([tr]);
+        host.changes(changes.toReversed(), side);
+      }
+    },
+  });
+
+  return {
+    sync(view: View) {
+      const previous = current;
+      current = view;
+      const doc = cm.state.doc.toString();
+      if (doc !== view.text) {
+        const head = Math.min(cm.state.selection.main.head, view.text.length);
+        cm.dispatch({
+          changes: { from: 0, to: doc.length, insert: view.text },
+          selection: EditorSelection.cursor(head),
+          annotations: fromCore.of(true),
+        });
+      }
+      if (previous?.editable !== view.editable) {
+        cm.dispatch({
+          effects: readOnly.reconfigure(EditorState.readOnly.of(!view.editable)),
+          annotations: fromCore.of(true),
+        });
+      }
+      redraw(cm);
+    },
+    focus() {
+      cm.focus();
+    },
+    destroy() {
+      cm.destroy();
+    },
+  };
+}

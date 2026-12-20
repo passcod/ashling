@@ -25,16 +25,16 @@ while IFS= read -r hit; do
     done < <(grep -oE 'spec: [A-Z][A-Z0-9]+(#[a-z0-9_-]+)?(, [A-Z][A-Z0-9]+(#[a-z0-9_-]+)?)*' <<<"$text" |
         sed -E 's/^spec: //' | tr ',' '\n' | sed -E 's/^ +//')
 done < <(grep -rnsE --include='*.rs' --include='*.ts' --include='*.tsx' --include='*.sh' \
-    --exclude-dir=target --exclude-dir=node_modules --exclude-dir=dist --exclude=check-spec-citations.sh \
-    'spec: [A-Z][A-Z0-9]+' crates/ .github/scripts/ || true)
+    --exclude-dir=target --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=pkg --exclude=check-spec-citations.sh \
+    'spec: [A-Z][A-Z0-9]+' crates/ web/src/ .github/scripts/ || true)
 
 # A comment holding only `ID#slug` is a citation missing its `spec:` prefix,
 # which the check above would never see.
 while IFS= read -r hit; do
     violations+=("${hit%%:*}:$(cut -d: -f2 <<<"$hit"): missing 'spec:' prefix")
 done < <(grep -rnsE --include='*.rs' --include='*.ts' --include='*.tsx' --include='*.sh' \
-    --exclude-dir=target --exclude-dir=node_modules --exclude-dir=dist --exclude=check-spec-citations.sh \
-    '^\s*//\s*[A-Z][A-Z0-9]+#[a-z0-9_-]+(,? [A-Z][A-Z0-9]+#[a-z0-9_-]+)*\s*$' crates/ .github/scripts/ || true)
+    --exclude-dir=target --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=pkg --exclude=check-spec-citations.sh \
+    '^\s*//\s*[A-Z][A-Z0-9]+#[a-z0-9_-]+(,? [A-Z][A-Z0-9]+#[a-z0-9_-]+)*\s*$' crates/ web/src/ .github/scripts/ || true)
 
 if ((${#violations[@]})); then
     echo "error: spec citations that resolve to no spec or heading:" >&2
