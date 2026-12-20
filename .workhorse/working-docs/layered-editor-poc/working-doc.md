@@ -66,7 +66,7 @@ To picture it, lay each layer out as a strip running from the beginning of the d
 - **For viewing**, a toggle shows its result, wholly or partly computed, as a read-only [preview](#previewing-down-the-stack).
 - The document can only be edited when it is wholly computable. A partly computable result is only ever a read-only preview.
 - So with a layer toggled, the author has two options: go back to the top of the stack, or [fork](#forks) without the layer. The fork replays the layers above and stops where the document ceases to be computable, which leaves a branch that is wholly computable, and the author carries on writing in it. When the toggled result was wholly computable, replay reaches the top and the branch has every layer above.
-- There is no turning it back on in that branch: the layer doesn't exist there. The original branch still has it, and switching back to it is how the author gets it back.
+- There is no turning it back on in that branch: the layer doesn't exist there. The original branch still has it in the model, but the proof of concept offers no way back to it: forking is one way.
 - Markings can always be toggled, since they never change the text.
 
 ### Previewing down the stack
@@ -83,8 +83,8 @@ Viewing a layer off isn't held up by some unrelated passage whose result can't b
 
 - A fork takes the stack at a point, changes it there (most simply: leaves a layer out), then replays the layers above in order, re-anchoring their areas in the new text, and stops where the document ceases to be computable: at the first layer that can't be wholly replayed, which is left out with everything above it. The branch it makes is therefore always wholly computable and editable.
 - The original stack is left intact; the fork becomes a branch of it. Forking repeatedly gives a tree of stacks, which is an undo/redo tree for the layers themselves.
-- One branch is active at a time: it is what the editor shows, where edits go, and what is exported. Switching to a branch makes its top layer the active layer, so typing goes there.
-- The proof of concept has no view of the tree of branches.
+- One branch is active at a time: it is what the editor shows, where edits go, and what is exported. Switching to a branch would make its top layer the active layer, so typing goes there.
+- The proof of concept has no view of the tree of branches and no switching between them: forking moves the author onto the new branch, and the branch they left stays in the model only. The one way back is cancelling a [preview](#previewing-down-the-stack), whose temporary fork is discarded, returning to the active branch at its tip.
 - Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
 - Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
 - There is one kind of fork. Turning a layer off for editing is a fork that leaves the layer out; how far its replay gets depends only on what overlaps the layer.
@@ -174,7 +174,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q9. Showing a conflict in a preview.** Decided for the proof of concept: the uncomputable span is hidden completely behind an obvious indicator, perhaps with an estimate or visualisation of how much is unavailable. Anything richer is for later work.
 - [x] **Q10. What a "part" is for preview replay.** Decided: no fixed unit; as much or as little as the overlaps give, down to the character.
 - [x] **Q11. Viewport-scoped replay.** Decided: an implementation detail. Replay is independent span by span, so replaying only what is in view gives the same result as replaying everything (see [Projection](#projection)).
-- [x] **Q12. Forks in the proof of concept.** Decided: turning a layer off for editing makes a branch, so branches and switching between them are in; a view of the tree is not (Q17). A document that isn't wholly computable can't be edited, ever (see [Toggling](#toggling)).
+- [x] **Q12. Forks in the proof of concept.** Decided: turning a layer off for editing makes a branch, so branches are in; switching between them and a view of the tree are not (Q17, Q31). A document that isn't wholly computable can't be edited, ever (see [Toggling](#toggling)).
 - [x] **Q13. Replay granularity for real forks.** Decided for the proof of concept: a fork's replay always stops at a layer boundary. The first layer that can't be wholly replayed is left out, with everything above it. Stopping inside a layer, edit by edit, may come later (see Q26).
 - [x] **Q14. After a conflict.** Decided: replay stops there, and what wasn't replayed stays only on the original branch. There is no resolving by hand and carrying on.
 - [x] **Q15. What a fork can change.** Decided: anything, decomposed into stacking layers (new ones, or existing ones from anywhere in the tree, as long as the document computes) and editing a layer's contents, which implicitly makes an edited copy and a fork (see [Building on a branch](#building-on-a-branch)).
@@ -193,7 +193,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q28. Forks that leave conflicts out.** Decided: not a separate thing. Every fork's replay stops where the document ceases to be computable, and forks are in (Q12).
 - [x] **Q29. Building on a branch in the proof of concept.** Decided: possible in the model, or at least not ruled out by it, but with no interface to do it.
 - [ ] **Q30. Choosing between versions of a span.** For later, since Q29 leaves it out of the proof of concept. When an applied layer's span doesn't apply cleanly and the author picks the branch's version, is that span dropped from the applied layer (its copy is edited), or kept and marked as not applied? The first keeps the rule that a branch is wholly computable without exceptions; the second keeps more of what the layer was.
-- [ ] **Q31. Getting back to another branch.** With no view of the tree, how does the author get from a fork back to the branch it came from, or to any other? The design so far relies on it ("switching back to it is how the author gets it back"). As little as a "back to the original" action, or is switching itself out of the proof of concept, making forks one way for now?
+- [x] **Q31. Getting back to another branch.** Decided: you don't, in the proof of concept; forking is one way. The exception is a preview's temporary fork: cancelling it goes back to the active branch at its tip.
 
 ## Implementation options
 
