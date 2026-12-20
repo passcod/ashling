@@ -21,7 +21,7 @@
 - Use the newer `foo.rs` / `foo/sub.rs` style of modules.
 - When writing parsers, unless very trivial, implement them using winnow.
 - To silence a warning, use `#[expect(..., reason = "...")]` instead of `#[allow(...)]`.
-- Run `cargo clippy --workspace --all-targets`, `cargo fmt --all`, `.github/scripts/check-spec-style.sh` and `.github/scripts/check-spec-citations.sh` before finishing an edit round.
+- Run `just fmt` and `just check` (clippy, fmt check, tests, spec style and citations) before finishing an edit round.
 - Also run these *before* starting any work, and fix anything outstanding. Having everything clean avoids having to evaluate whether a clippy warning was introduced before a work's changes or not.
 - Specs in `.workhorse/specs/` must describe **what** the system requires, not **how** the code achieves it. Keep tool names, exact command lines, syscall names, internal API details, env var names used only by the implementation, and similar out of spec text. Acceptable: interface contracts (config file paths, file formats, wire shapes, CLI-visible names) that external actors or other components depend on. When in doubt, ask whether someone re-implementing the feature from scratch would be constrained to the same choice; if not, it is an implementation detail.
 - When adding or changing features, or when fixing bugs, first change the spec in `.workhorse/specs/`, then implement, then add tests whenever possible.
