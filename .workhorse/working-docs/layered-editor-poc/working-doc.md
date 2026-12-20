@@ -206,8 +206,8 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
 - [x] **Q21. Reverting when later edits overlap.** Decided: reverting happens only at the top of the active branch, and reverts an area's free spans: the whole area when it is wholly free, only the visible part when it is partly overlapped (see [Reverting one area](#reverting-one-area)).
 - [x] **Q22. Prose-only filtering.** Decided: later work, generalised to filtering by any classification layer, both ways (see [Cut from the proof of concept](#cut-from-the-proof-of-concept)).
-- [ ] **Q23. Platform shape.** Partly decided: the model lives in a core Rust crate, independent of any front end (see [Core and front ends](#core-and-front-ends)). Which front end the proof of concept has, a web one using the core compiled to WebAssembly, a native Rust GUI, or something else, largely falls out of Q24.
-- [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
+- [x] **Q23. Platform shape.** Decided: the model in a core Rust crate, independent of any front end; the proof of concept's front end is a web one over the core compiled to WebAssembly (see [Core and front ends](#core-and-front-ends)).
+- [x] **Q24. Editor component.** Decided: CodeMirror 6. Its plain text model matches the document, with marks and widgets for markings and zero-width markers, and it suits a markup language underneath when formatting comes.
 - [x] **Q25. Merging in layers made by declaring areas.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
 - [x] **Q26. Keeping a layer's edit history.** Decided: keep it for now, unless it imposes unacceptable constraints at implementation time.
 - [x] **Q27. Which layer is active.** Decided: always the top of the stack, the only layer that can be added to (see [Composition](#composition)).
@@ -219,6 +219,10 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q33. Floating layers and toggling.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. When a layer beneath a floating classification is toggled or forked out, a floating area's bounds may fall in text that is no longer there. Does it shrink to what remains, disappear when nothing remains, and does any of this count against the document being computable?
 - [ ] **Q34. Edits across a floating boundary.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. When an edit replaces text that straddles a floating area's boundary, does the new text fall inside the area, outside it, or split at some point? Likewise deleting all of an area's text: does the area remain as a zero-width point, or go?
 - [ ] **Q35. Cursor side when the boundary isn't visible.** Deferred until the proof of concept is built and can be played with; the build picks the simplest behaviour to try. With the layer's markings off, the author can't choose a side. Which side does an insertion land on: inside, outside, or whichever side the cursor came from?
+- [ ] **Q36. Front end tooling.** Proposed: TypeScript, Vite, npm. Any preference for another package manager or bundler?
+- [ ] **Q37. UI outside the editor.** Proposed: plain DOM for the layer list and controls. Or a small framework (Svelte, Solid, Preact) from the start, since the layer list, states and preview controls are stateful?
+- [ ] **Q38. Building the bindings.** Build with cargo for the WebAssembly target and run the bindings generator directly from a `just` recipe, or use a packaging tool that wraps both? The direct route has fewer moving parts; the generator's version has to match the bindings crate's.
+- [ ] **Q39. Types across the boundary.** Generate TypeScript types from the Rust types crossing the boundary, or write them by hand? Generating keeps them in step; by hand is less machinery while the boundary is small.
 
 ## Implementation options
 
@@ -226,7 +230,29 @@ Working notes only; nothing decided except where marked.
 
 ### Core and front ends
 
-Decided (Q23): the layer model, composition, dependencies, replay, forks and history live in a core Rust crate with no front end in it. Front ends are separate: a native GUI in Rust, a web front end in JavaScript or TypeScript over the core compiled to WebAssembly, or something else. The proof of concept needs one; which one mostly depends on the editor component (Q24).
+Decided (Q23, Q24): the layer model, composition, dependencies, replay, forks and history live in a core Rust crate with no front end in it. Front ends are separate, and could later be a native GUI in Rust or something else. The proof of concept's front end is a web one, built on CodeMirror 6, over the core compiled to WebAssembly.
+
+### Repository layout
+
+Proposed:
+
+- `crates/core`: the model, pure Rust, no WebAssembly or browser dependencies. Where nearly all the testing happens, including property tests for the composition, overlap and replay invariants.
+- `crates/wasm`: thin bindings exposing the core to JavaScript. No logic of its own beyond converting at the boundary.
+- `web/`: the front end, TypeScript, built with Vite, importing the bindings as a package built from `crates/wasm`. CodeMirror for the text; plain DOM for the rest (layer list, states, branch and preview controls) unless that gets unwieldy.
+- `just` recipes to build the bindings and run the dev server; CI and Dependabot extended to cover the front end and the WebAssembly build.
+
+### The editor boundary
+
+The core is the source of truth; CodeMirror is a view of the core's projection.
+
+- CodeMirror reports each change as replaced ranges in the projected text. The front end hands those to the core, which records them in the active layer (or refuses them, when the document isn't editable) and returns the new projection and markings.
+- Markings become CodeMirror decorations: marks over ranges, and widgets for zero-width markers. Which side of a boundary the cursor is on maps onto CodeMirror's notion of which side a position or widget associates with.
+- To keep typing smooth, the front end can let CodeMirror apply a typed change optimistically and reconcile with the core's answer, which for ordinary typing is the same text.
+- Positions cross the boundary as offsets in the projected text; the core maps them to atoms. Atom ids never leave the core.
+
+### Persistence location
+
+The core produces and consumes the operation log but does no storage itself, so it stays usable anywhere. The front end stores the log in the browser's local storage (IndexedDB), appending as operations happen, which is what makes a reload harmless.
 
 ### Anchoring
 
@@ -239,7 +265,7 @@ Atom ids look like the better fit, since the "no base text, everything is a laye
 
 ### Branches
 
-Branches share everything below their fork point, so the tree is naturally a persistent structure: each branch is a parent branch, a fork point, the change made there, and its own layers above. With atom ids, replaying a layer means resolving its areas' anchors against the new text: an area conflicts when an atom it needs isn't there, or its input no longer matches what it recorded. Dependencies for the turn-off check fall out of the same information, by asking which areas above reference atoms a given area produced or bordered.
+Branches share everything below their fork point, so the tree is naturally a persistent structure: each branch is a parent branch, a fork point, the change made there, and its own layers above. With atom ids, replaying a layer means resolving its areas' anchors against the new text: an area conflicts when an atom it needs isn't there, or its input no longer matches what it recorded. Overlaps fall out of the same information, by asking which areas above affect atoms a given area produced, or span the point where it removed some.
 
 ### Projection
 
