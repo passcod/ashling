@@ -106,3 +106,24 @@ fn forking_with_nothing_unapplied_is_refused() {
 	let (mut d, _) = three_layers();
 	assert_eq!(d.doc.fork_preview(), Err(Refusal::NothingUnapplied));
 }
+
+// spec: BRN#forking
+#[test]
+fn floating_layers_are_kept_when_replay_stops() {
+	let mut d = Doc::with("aaa bbb");
+	d.layer(ashling_core::Kind::Classification, true);
+	let f = d.floating_top();
+	d.declare_in(f, "bbb");
+	let l1 = d.named("one");
+	d.replace("aaa", "AAA");
+	d.named("two");
+	d.replace("AAA", "x");
+	d.set(l1, 0);
+	d.fork();
+	let view = d.view();
+	let top = view.layers.last().expect("layers");
+	assert!(top.floating);
+	assert_eq!(top.origin, Some(f));
+	assert_eq!(d.areas(top.id), crate::pairs(&[("bbb", "bbb")]));
+	assert_eq!(d.text(), "aaa bbb");
+}

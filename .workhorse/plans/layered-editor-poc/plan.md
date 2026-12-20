@@ -51,45 +51,60 @@ These were deferred until the proof of concept can be played with (working doc Q
 
 Q30 (choosing between versions of a span when applying a layer) only arises with applying layers, which has no interface yet.
 
+## As built
+
+Where the build settled details the notes above leave open, or drifted from them:
+
+- A layer's areas are derived, not stored: a transformation layer holds the atoms it removed and the atoms it created, and its areas are the maximal runs of those in the text beneath it, where atoms outside that text separate nothing. Merging within a layer and grouping typed changes by position both fall out of this. Area numbers are positions in that order, used by reverts and the view.
+- Every branch shares one total order of atoms. A replacement's output goes right after its input; a pure insertion goes after whatever lower layers removed at that point. Replayed layers reuse the same atoms, so re-anchoring is checking for overlap with what was left out.
+- A replacement counts as a removal of its input plus an insertion of its output, each overlapped on its own terms. So unapplying a replacement whose output a later layer overwrote shows its input next to the hidden span, and reverting it restores its input next to the later layer's text (see the open question raised with this build).
+- Forking leaves out every unapplied layer. Layers below the lowest of them are shared with the old branch; the new branch's active layer is always a copy, so editing it never changes the old branch. Edit histories of copied layers are copied with them.
+- An edit beneath a floating classification records how it moved that layer's bounds, so undo puts them back.
+- Each edit is also an entry in its layer's history, with the atoms it removed, deleted and created; undo and redo replay those backwards and forwards.
+- Live operations (typing, reverting) decide whether to start a new layer and log it as its own operation, so replaying the log never applies the idle-hour rule again.
+- Hidden spans are global ranges of atoms grown to cover every applied area above that touches them; their size is the number of characters they hold with every layer applied.
+- Front end formatting uses oxfmt, alongside oxlint. The bindings watcher uses watchexec, which must be installed separately.
+- tsify's ABI attributes are deprecated (they leak on conversion errors), so the bindings use its `Ts<T>` wrapper and convert inside each function.
+
 ## Steps
 
 ### Tooling
 
-- [ ] `crates/core` and `crates/wasm` crates in the workspace
-- [ ] `web/` with Vite, Solid, CodeMirror 6, TypeScript (TypeScript 7 compiler for type-checking where possible), oxlint
-- [ ] `just` recipes: bindings build with the `wasm-bindgen` version check, watch, dev server, front end lint and type-check; `just check` covers them
-- [ ] CI: front end lint, type-check and build, and the WebAssembly build; Dependabot for npm
+- [x] `crates/core` and `crates/wasm` crates in the workspace
+- [x] `web/` with Vite, Solid, CodeMirror 6, TypeScript (TypeScript 7 compiler for type-checking where possible), oxlint
+- [x] `just` recipes: bindings build with the `wasm-bindgen` version check, watch, dev server, front end lint and type-check; `just check` covers them
+- [x] CI: front end lint, type-check and build, and the WebAssembly build; Dependabot for npm
 
 ### Core
 
-- [ ] Atom sequence with stable ids and tombstones, and anchors on it
-- [ ] Layers and areas, both kinds, with merging within a layer (spec: LYR)
-- [ ] Stack, projection with layer states, markings output (spec: STK, LST)
-- [ ] Active layer, fixed and floating classification layers (spec: STK)
-- [ ] Overlap, including zero-width rules, and per-span computability (spec: STK)
-- [ ] Typing into the active layer, grouping by position, new-layer triggers including the idle hour (spec: EDT)
-- [ ] Declared areas (spec: EDT)
-- [ ] Edit history with undo and redo on the active layer (spec: EDT)
-- [ ] Reverts, whole and partial, with revert references (spec: REV)
-- [ ] Forks: leave a layer out, replay, stop at the first layer that can't be wholly replayed, provenance (spec: BRN)
-- [ ] Previews: projection with unapplied layers, uncomputable spans and the size of what they hide (spec: LST)
-- [ ] Operation log: serialise, replay, exact round trip (spec: DOC)
-- [ ] Plain text export (spec: DOC)
-- [ ] Property tests over random edit, toggle, revert and fork sequences
+- [x] Atom sequence with stable ids and tombstones, and anchors on it
+- [x] Layers and areas, both kinds, with merging within a layer (spec: LYR)
+- [x] Stack, projection with layer states, markings output (spec: STK, LST)
+- [x] Active layer, fixed and floating classification layers (spec: STK)
+- [x] Overlap, including zero-width rules, and per-span computability (spec: STK)
+- [x] Typing into the active layer, grouping by position, new-layer triggers including the idle hour (spec: EDT)
+- [x] Declared areas (spec: EDT)
+- [x] Edit history with undo and redo on the active layer (spec: EDT)
+- [x] Reverts, whole and partial, with revert references (spec: REV)
+- [x] Forks: leave a layer out, replay, stop at the first layer that can't be wholly replayed, provenance (spec: BRN)
+- [x] Previews: projection with unapplied layers, uncomputable spans and the size of what they hide (spec: LST)
+- [x] Operation log: serialise, replay, exact round trip (spec: DOC)
+- [x] Plain text export (spec: DOC)
+- [x] Property tests over random edit, toggle, revert and fork sequences
 
 ### Bindings
 
-- [ ] Boundary API: apply change, declare area, new layer, set state, revert, fork, leave preview, undo, redo, export, load and append log
-- [ ] Boundary types with tsify
+- [x] Boundary API: apply change, declare area, new layer, set state, revert, fork, leave preview, undo, redo, export, load and append log
+- [x] Boundary types with tsify
 
 ### Front end
 
-- [ ] CodeMirror mounted once, driven by the core's projection, edits sent to the core, read-only during previews
-- [ ] Decorations for markings per layer, zero-width marker widgets, hover and selection details
-- [ ] Indicators for hidden uncomputable spans, with an estimate of how much is hidden
-- [ ] Cursor side at floating boundaries
-- [ ] Layer panel in Solid: layers in stack order, state controls, new layer (kind, fixed or floating, optional name)
-- [ ] Declare area from a selection; revert from an area; fork from a preview; leave a preview
-- [ ] Undo and redo bound to the active layer
-- [ ] IndexedDB persistence of the operation log, replayed on load
-- [ ] Export as plain text
+- [x] CodeMirror mounted once, driven by the core's projection, edits sent to the core, read-only during previews
+- [x] Decorations for markings per layer, zero-width marker widgets, hover and selection details
+- [x] Indicators for hidden uncomputable spans, with an estimate of how much is hidden
+- [x] Cursor side at floating boundaries
+- [x] Layer panel in Solid: layers in stack order, state controls, new layer (kind, fixed or floating, optional name)
+- [x] Declare area from a selection; revert from an area; fork from a preview; leave a preview
+- [x] Undo and redo bound to the active layer
+- [x] IndexedDB persistence of the operation log, replayed on load
+- [x] Export as plain text
