@@ -32,8 +32,14 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
   - **Classification:** marks a range without changing it (its output equals its input).
 - Areas within one layer need not be contiguous or cover the document. Areas from different layers can overlap.
 - Two kinds of layer, by where their areas come from:
-  - **Manual layers:** the author creates a layer, selects a range, and adds an area to it, either a proposed replacement (possibly empty, for a removal) or a classification. This stands in for what cleanup and classification models will later produce.
+  - **Manual layers:** the author creates a layer, selects a range, and adds an area to it, either a replacement (possibly empty, for a removal) or a classification. This stands in for what cleanup and classification models will later produce.
   - **Edit session layers:** every change the author types is recorded as transformation areas in the current edit session's layer (see below).
+- Where a layer's areas come from makes no difference to how it composes: manual and edit session layers are the same thing in the stack.
+
+### Composition
+
+- Layers form an ordered stack. Each layer transforms the output of the layers below it, in their current states, and its areas are anchored in that text.
+- "The input as seen by this layer" is therefore the projection of everything beneath it.
 
 ### Effect and markings
 
@@ -84,11 +90,11 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 
 ## Open questions
 
-- [ ] **Composition order.** What does "the input as seen by this layer" mean when layers overlap? The obvious answer is an ordered stack: each layer transforms the output of the layers below it, in their current states. Is the order creation order, or can the author reorder? Reordering edit sessions makes no sense (later edits were typed against earlier ones); reordering manual layers might.
+- [x] **Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
+- [ ] **Stack order.** Is a layer's position fixed when it is created (the top of the stack), or can the author move layers? Moving a layer below another changes the text its areas were anchored in, so this interacts with the next question.
 - [ ] **Toggling a lower layer under an upper one.** If an upper area's input was produced by a lower area, and the lower area is unapplied, what does the upper area do? Options: it becomes dormant and says so; it applies to whatever now occupies its anchors; it forces the lower one on. Whatever we choose must never silently reintroduce or drop text.
 - [ ] **Editing through a partly unapplied view.** If the author types while some layer is unapplied (looking at the original "um"), and edits inside text that only exists in that view, where does the edit land and what happens when the layer is reapplied? Simplest answer for the proof of concept: editing is only allowed while every layer is in an applied state (2 or 3) or overridden consistently, and the other states are read-only inspection. Is that acceptable, or is editing in any view part of the idea?
 - [ ] **Overrides when a layer's state changes.** If an area is overridden to applied and the author then turns the whole layer on and off, does the override persist, or reset?
-- [ ] **Manual layers stacking on top of later edits.** A manual layer created early sits below later edit sessions in a creation-order stack. Should manual areas always sit above edit sessions (they are proposals about the current text) instead?
 - [ ] **Session boundaries.** Explicit "new session" only, or also an idle timeout? Proposed: explicit only, plus a new session on each page load.
 - [ ] **Keystroke grouping.** How do we group typing into areas: merge while contiguous, break on cursor jump, break on pause? What happens when the author edits inside an area of the current session: extend that area, or a new area on top?
 - [ ] **Reverting when later edits overlap.** If text produced by an area has since been changed by another area, the inverse is no longer a clean swap. For the proof of concept, do we refuse and show both texts, or attempt it?
