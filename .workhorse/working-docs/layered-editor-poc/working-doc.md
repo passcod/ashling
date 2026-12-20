@@ -44,12 +44,11 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 
 ### Dependencies between layers
 
-Picture looking down through the stack from the top. Each area is opaque over the span it affects; everywhere a layer has no area, it is clear.
-
-- Truncate the stack to the layers above a given layer. Wherever all of them are clear, text passes up through them unchanged, character for character.
-- An area of the given layer that shows through clear sections all the way to the top peeks through: nothing above depends on it there, and it can be meaningfully turned on and off from the top.
-- An area, or the part of one, that sits under an opaque section is covered: something above was written against what it did, and it can't be turned on or off without first peeling back the intervening layers.
-- So an area depends on a lower area exactly where it is opaque over it. The granularity is the character, not the area, paragraph or layer.
+- A span of an area is **overlapped** where some area in a layer above it affects the same text, and **free** where no area above it does.
+- Where none of the layers above a given layer has an area, text passes up through them unchanged, character for character.
+- A free span of an area can be meaningfully turned on and off from the top of the stack: nothing above was written against it.
+- An overlapped span can't be turned on or off without first taking away the intervening layers, because something above was written against what it did.
+- So an area depends on a lower area exactly where it overlaps it. The granularity is the character, not the area, paragraph or layer.
 - Turning a layer's effect off comes in two flavours, with different rules: for editing, and for viewing.
 - **For editing**, turning a layer off makes a new branch without it: a [fork](#forks) that leaves the layer out, with everything above replayed. This is only allowed when nothing above depends on any of the layer's areas, so the replay is always complete; likewise an area's override to unapplied. Otherwise the control is unavailable for editing, and says which layers and areas are in the way. The new branch becomes active and the author carries on writing in it.
 - There is no turning it back on in that branch: the layer doesn't exist there. The original branch still has it, and switching back to it is how the author gets it back.
@@ -61,9 +60,9 @@ Picture looking down through the stack from the top. Each area is opaque over th
 Viewing a layer off must not be blocked just because some unrelated passage can't be replayed without it.
 
 - Turning a layer off for viewing creates a temporary fork in the background: the stack without that layer, with everything above replayed onto it.
-- Unlike a real fork, replay doesn't stop at the first conflict. It works at the granularity of [dependencies](#dependencies-between-layers), down to the character: wherever the turned-off layer's areas peek through, the text is carried up identically and shown fully replayed. Where they are covered, that span stops at the last layer that replayed cleanly there, and is marked as such.
+- Unlike a real fork, replay doesn't stop at the first conflict. It works at the granularity of [dependencies](#dependencies-between-layers), down to the character: wherever the turned-off layer's areas are free, the text is carried up identically and shown fully replayed. Where they are overlapped, that span stops at the last layer that replayed cleanly there, and is marked as such.
 - So the author can inspect an edit several layers down even though some other passage depends on the layer in a way that can't be untangled.
-- More efficiently, only the part of the document in the viewport is peeled back and replayed, as needed. Scrolling into a covered span fades its text away to show the conflict instead.
+- More efficiently, only the part of the document in the viewport is replayed, as needed. Scrolling into an overlapped span fades its text away to show the conflict instead.
 - Leaving the preview discards the temporary fork; nothing about the active branch has changed.
 
 ### Forks
@@ -76,6 +75,17 @@ Exploratory, from discussion: the way through when a layer can't be turned off i
 - Replayed layers are new layers that record which layer they were replayed from, so provenance survives the fork.
 - Forks are a different thing from reverting. A revert is a new edit at the top of the same branch, keeping history linear; a fork is an alternative history. Where a revert can't apply cleanly because later edits overlap, forking below the reverted area is the heavier alternative.
 - Turning a layer off for editing is the special case of a fork where nothing conflicts. Where a layer can't be turned off for editing because of what depends on it, a general fork without it is the way to edit as if it were off: it keeps everything that replays cleanly, and the author carries on from there.
+
+### Layer overview
+
+Exploratory. An overview of the whole stack, one strip per layer, with the document running from beginning to end along each strip and each area drawn as a segment where it falls:
+
+![Illustrative layer strips: one row per revision pass, segments where each pass has covered the manuscript, vertical divisions for chapters or scenes](layer-strips.jpg)
+
+- The illustration shows revision coverage per pass type, which is cut here, but the same picture works for any layer: edit sessions, manual transformation layers, classification layers.
+- With the strips in stack order, overlap is visible directly: a segment is overlapped wherever a strip above it has a segment over the same stretch, and free otherwise.
+- The illustration's vertical divisions are chapters or scenes, which the proof of concept doesn't have. Paragraphs are too fine to draw at this scale; it may be no divisions at all.
+- Selecting a segment would jump to that area in the text.
 
 ### Effect and markings
 
@@ -129,9 +139,10 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - [x] **Composition order.** Decided: an ordered stack, with manual layers not special (see [Composition](#composition)).
 - [x] **Stack order.** Decided: new layers go on top; moving layers is not built, but kept possible in the model.
 - [x] **Toggling a lower layer under an upper one.** Decided: not allowed while anything above depends on it (see [Dependencies between layers](#dependencies-between-layers)); forking is the way through.
-- [x] **What counts as a dependency.** Decided: opacity, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; covering does.
-- [ ] **Opacity at zero-width points.** A removal leaves a zero-width point where text used to be. Is that point covered when an area above starts or ends exactly on it, or only when the area spans across it? And is an insertion's zero-width input point opaque at all to what's below?
-- [ ] **Partly covered areas.** An area can peek through in one place and be covered in another. Can the author toggle the part that peeks through, splitting the area, or is the area toggleable only when it peeks through entirely?
+- [x] **What counts as a dependency.** Decided: overlap, at character granularity (see [Dependencies between layers](#dependencies-between-layers)). Bordering doesn't count; overlapping does.
+- [ ] **Overlap at zero-width points.** A removal leaves a zero-width point where text used to be. Is that point overlapped when an area above starts or ends exactly on it, or only when the area spans across it? And does an insertion's zero-width input overlap anything below it at all?
+- [ ] **Partly overlapped areas.** An area can be free in one place and overlapped in another. Can the author toggle the free part, splitting the area, or is the area toggleable only when it is free entirely?
+- [ ] **Layer overview in the proof of concept.** Is the strip overview (see [Layer overview](#layer-overview)) in, or is the in-text marking enough to prove the idea? It would make overlaps, and so what can be toggled, visible at a glance.
 - [x] **Editing through a partly unapplied view.** Decided: a layer can be turned off for editing only when nothing above depends on it; otherwise viewing it off is a read-only [preview](#previewing-down-the-stack), and editing as if it were off is done by forking.
 - [x] **Turning a layer back on after editing.** Decided: no, since turning it off for editing made a branch in which the layer doesn't exist. The original branch keeps it.
 - [ ] **Showing a conflict in a preview.** When a part of the document can't be replayed, what does the author see once the text has faded: the text as of the last layer that replayed cleanly, the areas that conflict and the layer each belongs to, or both? How does a stopped part sit next to its fully replayed neighbours without reading as a single passage?
