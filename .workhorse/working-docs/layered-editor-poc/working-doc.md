@@ -30,6 +30,7 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 - Two kinds of area:
   - **Transformation:** holds an input and an output. Removal is a transformation with an empty output; insertion is one with an empty input; replacement has both.
   - **Classification:** marks a range without changing it (its output equals its input).
+- A classification layer is unary: the layer is the class. "Author commentary" is a layer whose areas are the commentary; it is not a layer sorting text into narrative and commentary, and unmarked text carries no class of its own.
 - Areas within one layer need not be contiguous or cover the document. Areas from different layers can overlap.
 - Within one layer, two areas are never separated by zero characters: an area that would touch or overlap another area of the same layer merges with it into one area, whose input is the combined original text and whose output is the combined result.
 - Two kinds of layer, by where their areas come from:
@@ -161,7 +162,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [ ] **Q22. Prose-only filtering.** Is hiding a classification layer's text (not just its markings) needed to prove the idea, or can it wait? It is the one classification behaviour that changes what the view shows.
 - [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
-- [ ] **Q25. Merging in manual layers.** The no-touching rule comes from typing, but is stated for every layer. Does it hold for manual layers too, so that adding an area next to an existing one in the same layer merges them? For a transformation layer that seems right; for a classification layer it means two adjacent marked spans can't be told apart.
+- [x] **Q25. Merging in manual layers.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
 
 ## Implementation options
 
