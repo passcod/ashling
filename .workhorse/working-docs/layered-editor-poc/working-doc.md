@@ -19,7 +19,7 @@ So the proof of concept is the "no AI" mode of the eventual product, reduced to 
 ### Document
 
 - One document, plain text, paragraphs separated by line breaks. No formatting beyond paragraphs.
-- Typed with a keyboard in a browser.
+- Typed with a keyboard, in whichever front end the proof of concept has (Q23, Q24).
 - The document persists locally across reloads with no explicit save.
 - There is no "base text" outside the layers: the document starts empty, and everything in it was put there by some layer (normally a layer of typed edits). This is what makes history and reversion fall out of the same model rather than being a separate feature.
 
@@ -205,7 +205,7 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 - [x] **Q20. Keystroke grouping.** Decided: purely by position; areas in a layer never touch, so an edit touching or inside an area of the active layer extends it (see [Editing](#editing)).
 - [x] **Q21. Reverting when later edits overlap.** Decided: reverting happens only at the top of the active branch, and reverts an area's free spans: the whole area when it is wholly free, only the visible part when it is partly overlapped (see [Reverting one area](#reverting-one-area)).
 - [x] **Q22. Prose-only filtering.** Decided: later work, generalised to filtering by any classification layer, both ways (see [Cut from the proof of concept](#cut-from-the-proof-of-concept)).
-- [ ] **Q23. Platform shape.** Rust core compiled to WebAssembly behind a browser editor, a Rust server with a web front end, or a front-end-only first pass? This repo is a Rust workspace, which suggests the first.
+- [ ] **Q23. Platform shape.** Partly decided: the model lives in a core Rust crate, independent of any front end (see [Core and front ends](#core-and-front-ends)). Which front end the proof of concept has, a web one using the core compiled to WebAssembly, a native Rust GUI, or something else, largely falls out of Q24.
 - [ ] **Q24. Editor component.** Write our own rendering over a plain text model, or adapt an existing editor (ProseMirror, CodeMirror, Lexical) whose decoration and transaction model may or may not fit layers with zero-width markers.
 - [x] **Q25. Merging in layers made by declaring areas.** Decided: the rule holds for every layer. A classification is unary, so two adjacent spans marked by the same layer are one span (see [Layers and areas](#layers-and-areas)).
 - [x] **Q26. Keeping a layer's edit history.** Decided: keep it for now, unless it imposes unacceptable constraints at implementation time.
@@ -221,7 +221,11 @@ Numbered for reference. Numbers are permanent: new questions get the next number
 
 ## Implementation options
 
-Working notes only; nothing decided.
+Working notes only; nothing decided except where marked.
+
+### Core and front ends
+
+Decided (Q23): the layer model, composition, dependencies, replay, forks and history live in a core Rust crate with no front end in it. Front ends are separate: a native GUI in Rust, a web front end in JavaScript or TypeScript over the core compiled to WebAssembly, or something else. The proof of concept needs one; which one mostly depends on the editor component (Q24).
 
 ### Anchoring
 
