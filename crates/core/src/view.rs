@@ -66,7 +66,9 @@ pub struct LayerView {
 	pub applied: bool,
 	pub shown: bool,
 	pub active: bool,
+	/// The layer this one was replayed from, and its label.
 	pub origin: Option<LayerId>,
+	pub origin_label: Option<String>,
 	pub areas: Vec<AreaView>,
 }
 
@@ -225,6 +227,7 @@ impl Document {
 				shown,
 				active: active == Some(i),
 				origin: layer.origin,
+				origin_label: layer.origin.map(|o| self.layer(o).label()),
 				areas,
 			});
 		}
