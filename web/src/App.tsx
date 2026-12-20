@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createMemo, createSignal, flush, onSettled } from "solid-js";
 import type {
   Editor as Core,
   Kind,
@@ -48,8 +48,7 @@ function stateLabel(layer: LayerView): string {
 type NewKind = "transformation" | "fixed" | "floating";
 
 export function App(props: { session: Session }) {
-  const session = props.session;
-  const [view, setView] = createSignal<View>(session.view());
+  const [view, setView] = createSignal<View>(() => props.session.view());
   const [message, setMessage] = createSignal<string>();
   const [selection, setSelection] = createSignal({ from: 0, to: 0 });
   const [replacement, setReplacement] = createSignal("");
@@ -63,13 +62,15 @@ export function App(props: { session: Session }) {
   const preview = createMemo(() => !view().editable);
 
   const refresh = () => {
-    const next = session.view();
+    const next = props.session.view();
     setView(next);
+    // The editor reads layer details through the memos as it redraws, so they must be current.
+    flush();
     editor?.sync(next);
   };
 
   const act = (action: (core: Core) => Op[]) => {
-    const refusal = session.run(action);
+    const refusal = props.session.run(action);
     setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
     refresh();
     editor?.focus();
@@ -93,13 +94,14 @@ export function App(props: { session: Session }) {
     );
   });
 
-  onMount(() => {
+  onSettled(() => {
     editor = createEditor(host!, {
       changes(changes: Change[], side) {
         const now = Date.now();
         let refusal: string | undefined;
         for (const c of changes) {
-          refusal = session.run((core) => core.change(c.from, c.to, c.text, now, side)) ?? refusal;
+          refusal =
+            props.session.run((core) => core.change(c.from, c.to, c.text, now, side)) ?? refusal;
         }
         setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
         refresh();
@@ -112,8 +114,8 @@ export function App(props: { session: Session }) {
     });
     editor.sync(view());
     editor.focus();
+    return () => editor?.destroy();
   });
-  onCleanup(() => editor?.destroy());
 
   const startLayer = (event: SubmitEvent) => {
     event.preventDefault();
@@ -131,7 +133,7 @@ export function App(props: { session: Session }) {
 
   // spec: DOC#export
   const exportText = () => {
-    const text = session.export();
+    const text = props.session.export();
     if (text === undefined) {
       setMessage(REFUSALS.partlyComputable);
       return;
@@ -145,7 +147,7 @@ export function App(props: { session: Session }) {
 
   const clear = async () => {
     if (!confirm("Start a new, empty document? The current one is deleted.")) return;
-    await session.clear();
+    await props.session.clear();
     refresh();
   };
 
@@ -218,17 +220,17 @@ export function App(props: { session: Session }) {
                 </button>
               </Show>
             </Show>
-            <For each={underCursor()}>
+            <For each={underCursor()} keyed={(m) => `${m.layer}:${m.area}:${m.from}`}>
               {(mark) => {
-                const layer = () => layerById().get(mark.layer);
+                const layer = () => layerById().get(mark().layer);
                 return (
-                  <div class="area" style={{ "--c": colour(mark.layer) }}>
-                    <span>{describe(mark)}</span>
+                  <div class="area" style={{ "--c": colour(mark().layer) }}>
+                    <span>{describe(mark())}</span>
                     <Show when={layer()?.kind === "transformation"}>
                       <button
                         disabled={preview()}
                         onClick={() =>
-                          act((core) => core.revert(mark.layer, mark.area, Date.now()))
+                          act((core) => core.revert(mark().layer, mark().area, Date.now()))
                         }
                       >
                         Revert
@@ -264,32 +266,32 @@ export function App(props: { session: Session }) {
               <p class="hint">Type to start the first layer.</p>
             </Show>
             <ol class="layers">
-              <For each={view().layers.toReversed()}>
+              <For each={view().layers.toReversed()} keyed={(l) => l.id}>
                 {(layer) => (
-                  <li classList={{ active: layer.active }} style={{ "--c": colour(layer.id) }}>
+                  <li class={{ active: layer().active }} style={{ "--c": colour(layer().id) }}>
                     <div class="layer-head">
                       <span class="swatch" />
-                      <span class="label">{layer.label}</span>
-                      <Show when={layer.active}>
+                      <span class="label">{layer().label}</span>
+                      <Show when={layer().active}>
                         <span class="tag">active</span>
                       </Show>
                     </div>
                     <div class="layer-meta">
-                      {stateLabel(layer)}, {layer.areas.length}{" "}
-                      {layer.areas.length === 1 ? "area" : "areas"}
-                      <Show when={layer.origin !== undefined}>
-                        , replayed from {layer.originLabel}
+                      {stateLabel(layer())}, {layer().areas.length}{" "}
+                      {layer().areas.length === 1 ? "area" : "areas"}
+                      <Show when={layer().origin !== undefined}>
+                        , replayed from {layer().originLabel}
                       </Show>
                     </div>
                     <div class="layer-controls">
-                      <Show when={layer.kind === "transformation"}>
+                      <Show when={layer().kind === "transformation"}>
                         <label>
                           <input
                             type="checkbox"
-                            checked={layer.applied}
+                            checked={layer().applied}
                             onChange={(e) => {
                               const checked = e.currentTarget.checked;
-                              act((core) => core.setState(layer.id, checked, layer.shown));
+                              act((core) => core.setState(layer().id, checked, layer().shown));
                             }}
                           />
                           applied
@@ -298,18 +300,18 @@ export function App(props: { session: Session }) {
                       <label>
                         <input
                           type="checkbox"
-                          checked={layer.shown}
+                          checked={layer().shown}
                           onChange={(e) => {
                             const checked = e.currentTarget.checked;
-                            act((core) => core.setState(layer.id, layer.applied, checked));
+                            act((core) => core.setState(layer().id, layer().applied, checked));
                           }}
                         />
                         marked
                       </label>
-                      <Show when={layer.floating}>
+                      <Show when={layer().floating}>
                         <button
                           disabled={preview() || selection().from === selection().to}
-                          onClick={() => declare(layer.id)}
+                          onClick={() => declare(layer().id)}
                         >
                           Classify selection
                         </button>
