@@ -63,20 +63,16 @@ const slot = StateField.define<Slot | null>({
 });
 
 class MarkerWidget extends WidgetType {
-  constructor(
-    readonly colour: string,
-    readonly title: string,
-  ) {
+  constructor(readonly colour: string) {
     super();
   }
   override eq(other: MarkerWidget): boolean {
-    return other.colour === this.colour && other.title === this.title;
+    return other.colour === this.colour;
   }
   toDOM(): HTMLElement {
     const el = document.createElement("span");
     el.className = "zero-width";
     el.style.setProperty("--c", this.colour);
-    el.title = this.title;
     return el;
   }
 }
@@ -144,16 +140,15 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     const ranges: Range<Decoration>[] = [];
     for (const mark of view.marks) {
       const colour = host.colour(mark.layer);
-      const title = host.describe(mark);
       if (mark.from === mark.to) {
         ranges.push(
-          Decoration.widget({ widget: new MarkerWidget(colour, title), side: 1 }).range(mark.from),
+          Decoration.widget({ widget: new MarkerWidget(colour), side: 1 }).range(mark.from),
         );
       } else {
         ranges.push(
           Decoration.mark({
             class: "marked",
-            attributes: { style: `--c: ${colour}`, title },
+            attributes: { style: `--c: ${colour}` },
           }).range(mark.from, mark.to),
         );
       }
@@ -226,6 +221,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           { key: "Mod-y", run: () => (host.redo(), true), preventDefault: true },
           ...defaultKeymap,
         ]),
+        // spec: LST#markings
         hoverTooltip((_view, pos) => {
           const marks = current?.marks.filter((m) => m.from <= pos && pos <= m.to) ?? [];
           if (marks.length === 0) return null;
