@@ -9,7 +9,6 @@ Applies to restoring a transformation [area](../overview.md#area)'s input as a n
 ## Reverts
 
 The author MUST be able to revert any transformation area of the active [branch](../overview.md#branch) while the document is [editable](editing.md#editability).
-For any layer whose [markings](../layers/states.md#markings) are shown, the author MUST be able to revert together all of the layer's areas that a selection touches.
 A revert MUST add an area to the [active layer](../overview.md#active-layer) whose input is the reverted area's current output and whose output is its input.
 When the active layer is a classification layer, reverting MUST start a new transformation layer first, as typing does.
 

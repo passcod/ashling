@@ -10,11 +10,12 @@ Questions and observations from using the layered editor proof of concept, parke
 
 From the author's first go with typing and transformation layers; fixed and floating classifications are still to be tried.
 
-- With the active layer marked, the panel repeated its whole text while typing and pushed the layer controls down. Colour and hovering already say which layer marked text belongs to, so the panel no longer lists areas at all, and reverting is a control on each marked layer.
+- With the active layer marked, the panel repeated its whole text while typing and pushed the layer controls down. Colour and hovering already say which layer marked text belongs to, so the panel no longer lists areas at all.
 - The active layer is mostly not wanted marked. New transformation layers now start with their markings hidden.
 - There was no room for the name in the new layer form. Its fields are now stacked.
 - Replacing a selection from the panel had no purpose over typing or deleting, and did the same thing underneath. The control is gone.
 - Hovering marked text showed two tooltips, one hiding the other. Only the editor's own is left.
+- Reverting a selection is not the right control, wherever it sits: it doesn't say what the text goes back to. It is gone from the editor, see Q8.
 
 ## Open questions
 
@@ -27,6 +28,7 @@ Q1 to Q5 are Q30 and Q32 to Q35 from the [proof of concept working doc](../layer
 - [ ] **Q5. Cursor side when the boundary isn't visible.** With the layer's markings off, the author can't choose a side. Which side does an insertion land on: inside, outside, or whichever side the cursor came from? The build lands it outside the area.
 - [ ] **Q6. Partly overlapped replacements.** How should a partly overlapped replacement behave when reverted or unapplied? See [below](#partly-overlapped-replacements).
 - [ ] **Q7. Markings of new classification layers.** Should a new classification layer start unmarked too, as transformation layers do? The build starts it marked, since classifying text would otherwise show nothing.
+- [ ] **Q8. Whether and how to offer reverting.** Is reverting part of a layer worth having, beyond undo, retyping, and unapplying or forking out the whole layer? If it is, what makes clear what the text goes back to? A selection can touch several areas in several layers, each with its own earlier text. One thought was something that pops up on selecting text. The [reverting spec](../../specs/editing/reverting.md) and the core still have the operation, with nothing in the editor offering it.
 
 ### Partly overlapped replacements
 
