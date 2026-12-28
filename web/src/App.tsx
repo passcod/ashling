@@ -9,6 +9,7 @@ import type {
   View,
 } from "./pkg/ashling_wasm.js";
 import { createEditor, type Change, type Editor } from "./editor.js";
+import { keepOffline } from "./offline.js";
 import type { Session } from "./session.js";
 
 const REFUSALS: Record<string, string> = {
@@ -63,6 +64,7 @@ export function App(props: { session: Session }) {
   const [newName, setNewName] = createSignal("");
   const [narrow, setNarrow] = createSignal(false);
   const [panelOpen, setPanelOpen] = createSignal(false);
+  const [newer, setNewer] = createSignal<{ switchOver: () => void }>();
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
   let workspace: HTMLElement | undefined;
@@ -116,6 +118,7 @@ export function App(props: { session: Session }) {
       describe,
     });
     editor.sync(view());
+    void keepOffline((switchOver) => setNewer({ switchOver }));
 
     const query = matchMedia(NARROW);
     const onQuery = () => setNarrow(query.matches);
@@ -220,6 +223,12 @@ export function App(props: { session: Session }) {
           </span>
           <button onClick={() => act((core) => core.fork())}>Fork without unapplied layers</button>
           <button onClick={() => act((core) => core.leavePreview())}>Leave preview</button>
+        </div>
+      </Show>
+      <Show when={newer()}>
+        <div class="update-banner" role="status">
+          <span>A newer version of Ashling is ready.</span>
+          <button onClick={() => newer()?.switchOver()}>Reload</button>
         </div>
       </Show>
       <Show when={message()}>

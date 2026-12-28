@@ -7,7 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "oxlint --deny-warnings src",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/worker",
     "fmt": "oxfmt src vite.config.ts",
     "fmt:check": "oxfmt --check src vite.config.ts"
   },
@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@solidjs/vite-plugin": "3.0.1",
+    "@types/node": "22.20.8",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "typescript": "7.1.2",

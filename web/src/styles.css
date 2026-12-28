@@ -79,6 +79,7 @@ select {
 }
 
 .preview-banner,
+.update-banner,
 .message {
   display: flex;
   align-items: center;

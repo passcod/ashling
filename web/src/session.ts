@@ -28,6 +28,8 @@ export class Session {
   static async open(): Promise<Session> {
     await init();
     const db = await openDatabase();
+    // spec: DOC#working-offline
+    void navigator.storage?.persist();
     const log: Op[] = await request(db.transaction(LOG).objectStore(LOG).getAll());
     const editor = log.length > 0 ? Editor.load(log) : new Editor();
     return new Session(editor, db);
