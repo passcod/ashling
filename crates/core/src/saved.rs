@@ -108,10 +108,10 @@ impl Document {
 					.iter()
 					.chain(&e.killed)
 					.chain(&e.created)
-					.all(atom) && e
-					.floating
-					.iter()
-					.all(|c| layer(c.layer.0) && c.before.iter().chain(&c.after).all(bounds))
+					.all(atom)
+					&& e.floating
+						.iter()
+						.all(|c| layer(c.layer.0) && c.before.iter().chain(&c.after).all(bounds))
 			});
 			if !content || !history {
 				return Some("a layer refers to text that doesn't exist");
