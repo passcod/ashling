@@ -42,10 +42,9 @@ Changing whether a layer's markings are shown MUST NOT change the [projection](.
 
 Each layer's markings MUST be distinguishable from every other layer's.
 Where an applied transformation area's output is empty and its layer's markings are shown, the editor MUST show a zero-width marker at the area's position.
-When the author hovers over or selects a marked range, the editor MUST show which layer and area it belongs to.
+When the author hovers over a marked range, the editor MUST show which layer and area it belongs to.
 For a transformation area, the editor MUST also show the text on the other side of it: the input where the output is shown, and the output where the input is shown.
 Where an area's text is long, the editor MUST show only an excerpt of it.
-A cursor in a marked range with no text selected MUST NOT count as selecting that range.
 
 ## Previews
 

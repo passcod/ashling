@@ -10,10 +10,11 @@ Questions and observations from using the layered editor proof of concept, parke
 
 From the author's first go with typing and transformation layers; fixed and floating classifications are still to be tried.
 
-- With the active layer marked, the panel repeated its whole text while typing and pushed the layer controls down. Areas are now listed only for a selection, as short excerpts.
+- With the active layer marked, the panel repeated its whole text while typing and pushed the layer controls down. Colour and hovering already say which layer marked text belongs to, so the panel no longer lists areas at all, and reverting is a control on each marked layer.
 - The active layer is mostly not wanted marked. New transformation layers now start with their markings hidden.
 - There was no room for the name in the new layer form. Its fields are now stacked.
 - Replacing a selection from the panel had no purpose over typing or deleting, and did the same thing underneath. The control is gone.
+- Hovering marked text showed two tooltips, one hiding the other. Only the editor's own is left.
 
 ## Open questions
 
