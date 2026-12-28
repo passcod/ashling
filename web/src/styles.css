@@ -74,6 +74,92 @@ select {
   margin: 0 1rem 0 0;
 }
 
+.back {
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 0.2em 0.4em;
+}
+
+.bar .title {
+  flex: 1;
+  background: none;
+  border-color: transparent;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.bar .title:hover,
+.bar .title:focus {
+  border-color: var(--line);
+}
+
+.notice {
+  padding: 2rem 1.5rem;
+}
+
+.files {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.documents {
+  overflow: auto;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.documents ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.documents li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.documents li a,
+.documents .name {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-weight: 600;
+}
+
+.documents li a.untitled {
+  font-weight: normal;
+  font-style: italic;
+}
+
+.documents .edited {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.documents .actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.documents details {
+  margin-top: 1.5rem;
+}
+
+.documents summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
 .spacer {
   flex: 1;
 }
@@ -375,10 +461,6 @@ select {
 @media (max-width: 380px) {
   .bar {
     padding: 0.4rem;
-  }
-
-  .bar h1 {
-    display: none;
   }
 
   .bar button {

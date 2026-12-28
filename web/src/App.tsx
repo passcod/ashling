@@ -9,8 +9,10 @@ import type {
   View,
 } from "./pkg/ashling_wasm.js";
 import { createEditor, type Change, type Editor } from "./editor.js";
-import { keepOffline } from "./offline.js";
+import { shownAs } from "./Documents.js";
+import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
 import type { Session } from "./session.js";
+import { UpdateBanner } from "./UpdateBanner.js";
 
 const REFUSALS: Record<string, string> = {
   notEditable: "The document can't be edited while a layer is unapplied.",
@@ -64,7 +66,8 @@ export function App(props: { session: Session }) {
   const [newName, setNewName] = createSignal("");
   const [narrow, setNarrow] = createSignal(false);
   const [panelOpen, setPanelOpen] = createSignal(false);
-  const [newer, setNewer] = createSignal<{ switchOver: () => void }>();
+  const [title, setTitle] = createSignal(() => props.session.title());
+  const [saving, setSaving] = createSignal(true);
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
   let workspace: HTMLElement | undefined;
@@ -118,7 +121,7 @@ export function App(props: { session: Session }) {
       describe,
     });
     editor.sync(view());
-    void keepOffline((switchOver) => setNewer({ switchOver }));
+    props.session.onSaving = setSaving;
 
     const query = matchMedia(NARROW);
     const onQuery = () => setNarrow(query.matches);
@@ -166,6 +169,9 @@ export function App(props: { session: Session }) {
     act((core) => core.declare(from, to, layer, Date.now()));
   };
 
+  const name = (extension: string) =>
+    fileName(shownAs({ title: title(), opening: props.session.opening() }), extension);
+
   // spec: DOC#export
   const exportText = () => {
     const text = props.session.export();
@@ -173,35 +179,42 @@ export function App(props: { session: Session }) {
       setMessage(REFUSALS.partlyComputable);
       return;
     }
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    link.download = "ashling.txt";
-    link.click();
-    URL.revokeObjectURL(link.href);
+    download(name("txt"), "text/plain", text);
   };
 
-  const clear = async () => {
-    if (!confirm("Start a new, empty document? The current one is deleted.")) return;
-    await props.session.clear();
-    refresh();
+  // spec: DOC#document-files
+  const saveFile = () => download(name(DOCUMENT_EXTENSION), DOCUMENT_TYPE, props.session.file());
+
+  const rename = (to: string) => {
+    props.session.rename(to);
+    setTitle(props.session.title());
   };
 
   return (
     <div class="app">
       <header class="bar">
-        <h1>Ashling</h1>
+        <a class="back" href="#" aria-label="All documents">
+          <span aria-hidden="true">‹</span>
+          <span class="wide"> Documents</span>
+        </a>
+        <input
+          class="title"
+          aria-label="Title"
+          placeholder={(view(), props.session.opening()) || "Untitled"}
+          value={title()}
+          onChange={(e) => rename(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            // Or the text would get the line break, having just taken the focus.
+            e.preventDefault();
+            editor?.focus();
+          }}
+        />
         <button disabled={!view().canUndo} onClick={() => act((core) => core.undo())}>
           Undo
         </button>
         <button disabled={!view().canRedo} onClick={() => act((core) => core.redo())}>
           Redo
-        </button>
-        <button disabled={view().hidden.length > 0} onClick={exportText}>
-          Export<span class="wide"> text</span>
-        </button>
-        <span class="spacer" />
-        <button class="quiet" onClick={clear}>
-          New<span class="wide"> document</span>
         </button>
         <button
           class="panel-toggle"
@@ -225,10 +238,11 @@ export function App(props: { session: Session }) {
           <button onClick={() => act((core) => core.leavePreview())}>Leave preview</button>
         </div>
       </Show>
-      <Show when={newer()}>
-        <div class="update-banner" role="status">
-          <span>A newer version of Ashling is ready.</span>
-          <button onClick={() => newer()?.switchOver()}>Reload</button>
+      <UpdateBanner />
+      <Show when={!saving()}>
+        <div class="message" role="alert">
+          Your latest changes aren't saved. Ashling keeps trying: leave this open, or save the
+          document to a file.
         </div>
       </Show>
       <Show when={message()}>
@@ -323,6 +337,15 @@ export function App(props: { session: Session }) {
                 )}
               </For>
             </ol>
+          </section>
+          <section>
+            <h2>Document</h2>
+            <div class="files">
+              <button disabled={view().hidden.length > 0} onClick={exportText}>
+                Export text
+              </button>
+              <button onClick={saveFile}>Save to file</button>
+            </div>
           </section>
         </aside>
       </main>
