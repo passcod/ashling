@@ -43,7 +43,7 @@ Already settled, by the author or by the [design notes](../../../docs/design-not
 - A home page and a privacy policy at `/privacy`, readable without an account.
 - Each is a Markdown file in the repository, rendered when the editor is built. The home page is its own file, not the readme.
 - The privacy policy has to say that the server can read documents, and that the operator may search them to help someone recover an account.
-- With a home page at `/`, the editor needs its own address, and working offline has to cover that address.
+- The home page is at `/` and the editor at `/write/`. The home page's file has only a title and a link to the editor until the author writes it (Q13).
 
 ### One device at a time
 
@@ -102,7 +102,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 1. The editor works offline, without accounts. Done.
 2. The core stays fast on long documents, and a document can be saved as its state. Done.
 3. Several documents in the browser, whole documents saved to and loaded from files. Done.
-4. The server, deployed to Fly.io and serving the editor.
+4. The server, deployed to Fly.io and serving the editor. Built; it deploys once the app and its token exist.
 5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts.
 6. Uploading, following along, taking over and conflicts.
 
