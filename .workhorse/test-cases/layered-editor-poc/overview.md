@@ -29,6 +29,7 @@ Scenarios a person has to run are manual test cases, not listed here.
 ## States and previews
 
 - [x] "I, um, think so" with a filler layer removing "um, ": state 0 and 1 give the original, states 2 and 3 give "I think so", and the markings output has a zero-width marker at the removal in state 2 only (verifies spec: LST#transformation-layer-states, LST#markings)
+- [x] A new transformation layer starts applied and unmarked, whether started by the author or by typing; a new classification layer starts marked (verifies spec: LST#initial-states)
 - [x] Toggling markings on any layer never changes the projection (verifies spec: LST#changing-states)
 - [x] Two overlapping layers of declared areas (a removal inside a replacement, and the reverse) give the same projection for each combination of states, whatever order they are toggled in, without duplicating or losing text (verifies spec: STK#computability)
 - [x] With any layer unapplied, edits are refused (verifies spec: EDT#editability, LST#previews)

@@ -25,6 +25,14 @@ Every [area](../overview.md#area) of a layer MUST follow its layer's state.
 
 A classification layer has only its markings setting, shown or hidden, since classifying never changes text.
 
+## Initial states
+
+A new transformation layer MUST start in state 3, applied with its markings hidden.
+A new classification layer MUST start with its markings shown.
+
+> [!NOTE]
+> Most of the time the author wants to write without every new word being marked. A classification has no effect on the text, so with its markings hidden there would be no sign that it had been made.
+
 ## Changing states
 
 The author MUST be able to put any layer in any of its states at any time.
@@ -36,6 +44,8 @@ Each layer's markings MUST be distinguishable from every other layer's.
 Where an applied transformation area's output is empty and its layer's markings are shown, the editor MUST show a zero-width marker at the area's position.
 When the author hovers over or selects a marked range, the editor MUST show which layer and area it belongs to.
 For a transformation area, the editor MUST also show the text on the other side of it: the input where the output is shown, and the output where the input is shown.
+Where an area's text is long, the editor MUST show only an excerpt of it.
+A cursor in a marked range with no text selected MUST NOT count as selecting that range.
 
 ## Previews
 

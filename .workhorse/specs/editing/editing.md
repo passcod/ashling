@@ -4,7 +4,7 @@ id: EDT
 
 # Editing
 
-Applies to when the document can be edited, and how the author's typing and declared areas are recorded in the [active layer](../overview.md#active-layer).
+Applies to when the document can be edited, and how the author's typing and declared areas are recorded in [layers](../overview.md#layer).
 
 ## Editability
 
@@ -31,8 +31,10 @@ Reloading the document MUST NOT start a new layer.
 
 ## Declaring areas
 
-The author MUST be able to select a range and declare an area there in the active layer: a replacement, whose output MAY be empty, in a transformation layer, or a classification in a classification layer.
-The author MUST also be able to declare a classification in any floating classification layer.
+The author MUST be able to select a range and declare a classification area there, in the active layer when it is a classification layer, or in any floating classification layer.
+
+> [!NOTE]
+> Transformation areas have no separate way to be declared: typing over a selection makes a replacement, and deleting it makes a removal.
 
 ## Cursor at a floating boundary
 
