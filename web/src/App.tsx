@@ -70,7 +70,6 @@ export function App(props: { session: Session }) {
   let workspace: HTMLElement | undefined;
 
   const layerById = createMemo(() => new Map(view().layers.map((l) => [l.id, l])));
-  const active = createMemo(() => view().layers.find((l) => l.active));
   const preview = createMemo(() => !view().editable);
 
   const refresh = () => {
@@ -98,16 +97,19 @@ export function App(props: { session: Session }) {
     return `${layer.label}, area ${mark.area + 1}: ${quote(shown)}, ${layer.applied ? "was" : "becomes"} ${quote(other)}`;
   };
 
-  // spec: LST#markings
-  const selected = createMemo(() => {
-    const { from, to } = selection();
-    return from === to ? [] : view().marks.filter((m) => m.from < to && from < m.to);
-  });
+  const selecting = createMemo(() => selection().from !== selection().to);
 
-  // spec: EDT#declaring-areas
-  const classifiable = createMemo(
-    () => selection().from !== selection().to && active()?.kind === "classification",
-  );
+  /** Each marked layer's areas that the selection touches. */
+  const touched = createMemo(() => {
+    const { from, to } = selection();
+    const areas = new Map<LayerId, Set<number>>();
+    if (from === to) return areas;
+    for (const m of view().marks) {
+      if (m.from >= to || from >= m.to) continue;
+      areas.set(m.layer, (areas.get(m.layer) ?? new Set()).add(m.area));
+    }
+    return areas;
+  });
 
   onSettled(() => {
     editor = createEditor(host!, {
@@ -169,8 +171,22 @@ export function App(props: { session: Session }) {
     setNewName("");
   };
 
+  // spec: REV#reverts
+  const revert = (layer: LayerId) => {
+    const now = Date.now();
+    // Last first, as reverting an area of the active layer can renumber the ones after it.
+    const areas = [...(touched().get(layer) ?? [])].toSorted((a, b) => b - a);
+    const refusals = areas.map((area) =>
+      props.session.run((core) => core.revert(layer, area, now)),
+    );
+    const refusal = refusals.every(Boolean) ? refusals[0] : undefined;
+    setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
+    refresh();
+    if (!narrow()) editor?.focus();
+  };
+
   // spec: EDT#declaring-areas
-  const declare = (layer?: LayerId) => {
+  const declare = (layer: LayerId) => {
     const { from, to } = selection();
     act((core) => core.declare(from, to, layer, Date.now()));
   };
@@ -243,39 +259,6 @@ export function App(props: { session: Session }) {
         <div class="editor" ref={(el) => (host = el)} inert={narrow() && panelOpen()} />
         <aside class="panel" inert={narrow() && !panelOpen()}>
           <section>
-            <h2>Selection</h2>
-            <Show when={!classifiable() && selected().length === 0}>
-              <p class="hint">Select marked text to see its layer or revert it.</p>
-            </Show>
-            <Show when={classifiable()}>
-              <button disabled={preview()} onClick={() => declare()}>
-                Classify as {active()?.label}
-              </button>
-            </Show>
-            <div class="areas">
-              <For each={selected()} keyed={(m) => `${m.layer}:${m.area}:${m.from}`}>
-                {(mark) => {
-                  const layer = () => layerById().get(mark().layer);
-                  return (
-                    <div class="area" style={{ "--c": colour(mark().layer) }}>
-                      <span>{describe(mark())}</span>
-                      <Show when={layer()?.kind === "transformation"}>
-                        <button
-                          disabled={preview()}
-                          onClick={() =>
-                            act((core) => core.revert(mark().layer, mark().area, Date.now()))
-                          }
-                        >
-                          Revert
-                        </button>
-                      </Show>
-                    </div>
-                  );
-                }}
-              </For>
-            </div>
-          </section>
-          <section>
             <h2>New layer</h2>
             <form class="new-layer" onSubmit={startLayer}>
               <select
@@ -342,9 +325,22 @@ export function App(props: { session: Session }) {
                         />
                         marked
                       </label>
-                      <Show when={layer().floating}>
+                      <Show when={layer().kind === "transformation" && layer().shown}>
                         <button
-                          disabled={preview() || selection().from === selection().to}
+                          title="Revert the marked areas the selection touches"
+                          disabled={preview() || !touched().has(layer().id)}
+                          onClick={() => revert(layer().id)}
+                        >
+                          Revert
+                        </button>
+                      </Show>
+                      <Show
+                        when={
+                          layer().kind === "classification" && (layer().floating || layer().active)
+                        }
+                      >
+                        <button
+                          disabled={preview() || !selecting()}
                           onClick={() => declare(layer().id)}
                         >
                           Classify selection
