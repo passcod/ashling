@@ -7,6 +7,7 @@ pub use crate::{
 	edit::Side,
 	layer::{Kind, LayerId, RevertRecord},
 	op::{IDLE, Op},
+	saved::Unreadable,
 	view::{AreaView, Boundary, Hidden, LayerView, Mark, View},
 };
 
@@ -16,4 +17,5 @@ mod edit;
 mod fork;
 mod layer;
 mod op;
+mod saved;
 mod view;

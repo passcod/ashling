@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::atoms::AtomId;
+use crate::{atoms::AtomId, saved::runs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -26,15 +26,19 @@ pub struct Bounds {
 /// What a layer holds. A layer's areas are derived from this: in a transformation or fixed
 /// classification layer they are the maximal runs of edited atoms, which is what keeps areas of
 /// one layer from ever touching.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Content {
 	Transformation {
 		/// Atoms of the text beneath that this layer removes: the areas' inputs.
+		#[serde(with = "runs")]
 		removed: BTreeSet<AtomId>,
 		/// Atoms this layer created and still holds: the areas' outputs.
+		#[serde(with = "runs")]
 		created: BTreeSet<AtomId>,
 	},
 	Fixed {
+		#[serde(with = "runs")]
 		marked: BTreeSet<AtomId>,
 	},
 	Floating {
@@ -81,7 +85,7 @@ impl Content {
 }
 
 /// A change to a floating layer's areas made as a side effect of an edit beneath it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloatingChange {
 	pub layer: LayerId,
 	pub before: Vec<Bounds>,
@@ -99,15 +103,20 @@ pub struct RevertRecord {
 }
 
 /// One edit in a layer's history, as the atom-level changes it made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edit {
 	pub at: u64,
 	/// Atoms of the text beneath newly removed (transformation) or marked (fixed classification).
+	#[serde(with = "runs", default, skip_serializing_if = "Vec::is_empty")]
 	pub removed: Vec<AtomId>,
 	/// Atoms this layer had created and the edit deleted.
+	#[serde(with = "runs", default, skip_serializing_if = "Vec::is_empty")]
 	pub killed: Vec<AtomId>,
+	#[serde(with = "runs", default, skip_serializing_if = "Vec::is_empty")]
 	pub created: Vec<AtomId>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub floating: Vec<FloatingChange>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub revert: Option<RevertRecord>,
 }
 
@@ -117,7 +126,8 @@ impl Edit {
 	}
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Layer {
 	pub id: LayerId,
 	pub name: Option<String>,

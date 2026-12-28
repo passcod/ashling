@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::saved::runs;
+
 /// A character's permanent identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct AtomId(pub u32);
@@ -14,11 +16,52 @@ impl AtomId {
 ///
 /// Deleted characters are never dropped: they stay in the order as positions that areas, history
 /// and other branches can still refer to.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SavedAtoms", into = "SavedAtoms")]
 pub(crate) struct Atoms {
 	chars: Vec<char>,
 	order: Vec<AtomId>,
 	index: Vec<usize>,
+}
+
+/// Atoms as saved: their characters in order of creation, and their total order.
+#[derive(Serialize, Deserialize)]
+struct SavedAtoms {
+	chars: String,
+	#[serde(with = "runs")]
+	order: Vec<AtomId>,
+}
+
+impl From<Atoms> for SavedAtoms {
+	fn from(atoms: Atoms) -> Self {
+		Self {
+			chars: atoms.chars.into_iter().collect(),
+			order: atoms.order,
+		}
+	}
+}
+
+impl TryFrom<SavedAtoms> for Atoms {
+	type Error = &'static str;
+
+	fn try_from(saved: SavedAtoms) -> Result<Self, Self::Error> {
+		let chars: Vec<char> = saved.chars.chars().collect();
+		let mut index = vec![usize::MAX; chars.len()];
+		if saved.order.len() != chars.len() {
+			return Err("the order doesn't hold every character");
+		}
+		for (i, atom) in saved.order.iter().enumerate() {
+			match index.get_mut(atom.ix()) {
+				Some(slot) if *slot == usize::MAX => *slot = i,
+				_ => return Err("the order holds a character twice, or one that doesn't exist"),
+			}
+		}
+		Ok(Self {
+			chars,
+			order: saved.order,
+			index,
+		})
+	}
 }
 
 impl Atoms {

@@ -11,7 +11,8 @@ use crate::{
 pub struct BranchId(pub u32);
 
 /// A layer's state in a branch. Classification layers are always applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct State {
 	pub applied: bool,
 	pub shown: bool,
@@ -32,13 +33,15 @@ impl State {
 	}
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ForkOrigin {
 	pub branch: BranchId,
 	pub left_out: Vec<LayerId>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Branch {
 	pub id: BranchId,
 	pub parent: Option<ForkOrigin>,
@@ -92,7 +95,7 @@ impl fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Document {
 	pub(crate) atoms: Atoms,
 	pub(crate) layers: Vec<Layer>,

@@ -167,7 +167,35 @@ proptest! {
 		}
 
 		// spec: DOC#keeping-the-document
+		let saved = doc.save().expect("saves");
+		prop_assert_eq!(&Document::restore(&saved).expect("restores"), &doc);
 		prop_assert_eq!(Document::replay(&log).expect("log replays"), doc);
+	}
+
+	/// A saved document with one digit changed is refused, or opens as something usable.
+	// spec: DOC#keeping-the-document
+	#[test]
+	fn damage_never_crashes(
+		actions in proptest::collection::vec(action(), 1..25),
+		place in any::<proptest::sample::Index>(),
+		digit in 0..10_u8,
+	) {
+		let mut doc = Document::new();
+		let mut now = START;
+		for action in &actions {
+			run(&mut doc, &mut now, action);
+		}
+		let mut saved = doc.save().expect("saves").into_bytes();
+		let digits: Vec<usize> = (0..saved.len()).filter(|&i| saved[i].is_ascii_digit()).collect();
+		saved[digits[place.index(digits.len())]] = b'0' + digit;
+		let saved = String::from_utf8(saved).expect("still text");
+		if let Ok(mut opened) = Document::restore(&saved) {
+			opened.view();
+			for action in &actions {
+				run(&mut opened, &mut now, action);
+				opened.view();
+			}
+		}
 	}
 
 	/// Typing alone, across layers and markings, gives the same text as editing a plain string.
