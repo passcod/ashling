@@ -1,4 +1,4 @@
-use ashling_core::{Hidden, Refusal};
+use ashling_core::{Hidden, Kind, Refusal};
 
 use crate::Doc;
 
@@ -28,6 +28,27 @@ fn filler_removal_in_each_state() {
 		assert_eq!(d.text(), text, "state {state}");
 		assert_eq!(marks_of(&d, filler), marks, "state {state}");
 	}
+}
+
+// spec: LST#initial-states
+#[test]
+fn only_new_classification_layers_start_marked() {
+	let mut d = Doc::with("the cat sat");
+	let typed = d.top();
+	let named = d.named("edits");
+	d.replace("cat", "dog");
+	assert_eq!(d.view().marks, []);
+	let fixed = d.layer(Kind::Classification, false);
+	d.layer(Kind::Classification, true);
+	let floating = d.floating_top();
+	let states = [typed, named, fixed, floating].map(|l| {
+		let state = d.doc.state(l);
+		(state.applied, state.shown)
+	});
+	assert_eq!(
+		states,
+		[(true, false), (true, false), (true, true), (true, true)]
+	);
 }
 
 // spec: LST#changing-states
@@ -157,7 +178,7 @@ fn leaving_a_preview_restores_previous_states() {
 	d.replace("two", "2");
 	let l2 = d.named("two");
 	d.replace("three", "3");
-	d.set(l1, 3);
+	d.set(l2, 2);
 	let text = d.text();
 	let stack = d.doc.stack().to_vec();
 	d.set(l1, 0);
@@ -179,6 +200,7 @@ fn a_typed_layer_off_shows_the_text_before_it_and_on_marks_its_changes() {
 	let l1 = d.named("edits");
 	d.replace("cat", "dog");
 	d.type_at(11, 11, "!");
+	d.set(l1, 2);
 	assert_eq!(marks_of(&d, l1), [(4, 7), (11, 12)]);
 	d.set(l1, 0);
 	assert_eq!(d.text(), "the cat sat");

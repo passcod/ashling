@@ -20,12 +20,14 @@ pub struct State {
 	pub shown_before: bool,
 }
 
-impl Default for State {
-	fn default() -> Self {
+impl State {
+	// spec: LST#initial-states
+	pub(crate) fn initial(kind: Kind) -> Self {
+		let shown = kind == Kind::Classification;
 		Self {
 			applied: true,
-			shown: true,
-			shown_before: true,
+			shown,
+			shown_before: shown,
 		}
 	}
 }
@@ -156,7 +158,7 @@ impl Document {
 			.states
 			.get(&layer)
 			.copied()
-			.unwrap_or_default()
+			.unwrap_or_else(|| State::initial(self.layer(layer).content.kind()))
 	}
 
 	// spec: STK#active-layer
@@ -224,7 +226,7 @@ pub(crate) struct Ctx<'a> {
 impl<'a> Ctx<'a> {
 	fn new(doc: &'a Document, branch: &'a Branch, all_applied: bool) -> Self {
 		let layers: Vec<&Layer> = branch.stack.iter().map(|&l| doc.layer(l)).collect();
-		let state = |l: &Layer| branch.states.get(&l.id).copied().unwrap_or_default();
+		let state = |l: &Layer| branch.states[&l.id];
 		let applied = layers
 			.iter()
 			.map(|l| all_applied || state(l).applied)

@@ -66,6 +66,7 @@ fn typing_around_and_inside_a_lower_area_keeps_it_on_its_text() {
 	d.type_at(0, 0, "1");
 	d.type_at(3, 3, "2");
 	d.type_at(6, 6, "3");
+	d.shown(l1, true);
 	assert_eq!(d.text(), "1aB2Bc3");
 	assert_eq!(d.areas(l1), pairs(&[("b", "BB")]));
 	let marks: Vec<(usize, usize)> = d

@@ -90,7 +90,7 @@ impl Document {
 					.find(|&(_, &n)| n == new)
 					.map(|(&o, _)| o)
 					.unwrap_or(new);
-				let shown = states.get(&old).copied().unwrap_or_default().shown;
+				let shown = states[&old].shown;
 				(
 					new,
 					State {

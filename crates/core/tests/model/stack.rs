@@ -14,6 +14,9 @@ fn a_new_document_is_empty_and_every_character_comes_from_an_area() {
 	d.named("two");
 	d.replace("world", "there");
 	d.type_at(0, 0, "Oh, ");
+	for layer in d.doc.stack().to_vec() {
+		d.shown(layer, true);
+	}
 	let view = d.view();
 	let covered: BTreeSet<usize> = view.marks.iter().flat_map(|m| m.from..m.to).collect();
 	let all: BTreeSet<usize> = (0..view.text.chars().count()).collect();

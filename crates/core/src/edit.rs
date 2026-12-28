@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
 	atoms::AtomId,
-	document::{Document, Refusal},
+	document::{Document, Refusal, State},
 	layer::{Bounds, Content, Edit, FloatingChange, Kind, Layer, LayerId, RevertRecord},
 };
 
@@ -66,12 +66,13 @@ impl Document {
 			.iter()
 			.position(|&l| self.layer(l).content.is_floating())
 			.unwrap_or(self.stack().len());
-		let stack = &mut self.active_branch_mut().stack;
+		let branch = self.active_branch_mut();
 		if floating {
-			stack.push(id);
+			branch.stack.push(id);
 		} else {
-			stack.insert(top, id);
+			branch.stack.insert(top, id);
 		}
+		branch.states.insert(id, State::initial(kind));
 		Ok(id)
 	}
 
@@ -88,7 +89,9 @@ impl Document {
 		if !applied && self.layer(layer).content.kind() == Kind::Classification {
 			return Err(Refusal::WrongKind);
 		}
-		let state = self.active_branch_mut().states.entry(layer).or_default();
+		let Some(state) = self.active_branch_mut().states.get_mut(&layer) else {
+			return Err(Refusal::NoSuchLayer);
+		};
 		if state.applied && !applied {
 			state.shown_before = state.shown;
 		}
