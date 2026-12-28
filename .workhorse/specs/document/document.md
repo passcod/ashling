@@ -17,6 +17,13 @@ All of a document's text MUST come from its [layers](../overview.md#layer).
 The editor MUST save every change as it happens, without the author asking.
 Reloading MUST restore the document's branches, layers, layer states and the active layer's edit history exactly.
 Reloading MUST NOT change any layer.
+The editor SHOULD ask the browser not to discard its saved documents when storage runs short.
+
+## Working offline
+
+Once it has been opened with a connection, the editor MUST open and work fully without one.
+The editor MUST NOT mix parts of different versions of itself.
+When a newer version of the editor is ready, it MUST tell the author, and MUST NOT switch to it until the author chooses to or next opens the editor.
 
 ## Export
 
