@@ -88,7 +88,7 @@ A document is kept today as its operation log, replayed on opening. Measured nat
 Size is fine for one object per document. Time was not: it roughly quadrupled with each doubling, and 40,000 characters is only about 7,000 words.
 
 So a document is now kept as its whole state, edit histories included, plus the operations since. In a browser, reopening those 40,000 keystrokes went from 5.5 s to 0.08 s, with the state at 1.7 MB before compression.
-That state is what gets uploaded. Its form has a version number, and is to be specified once files or the server depend on it.
+That state is what gets uploaded. Its form has a version number and is specified in the [saved form](../../specs/document/saved-form.md), which document files use too.
 The cost of each keystroke still grows with the document: about 28 ms each in a text of 550,000 characters, around 100,000 words.
 
 ### Things to watch
@@ -101,7 +101,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 
 1. The editor works offline, without accounts. Done.
 2. The core stays fast on long documents, and a document can be saved as its state. Done.
-3. Several documents in the browser, whole documents saved to and loaded from files.
+3. Several documents in the browser, whole documents saved to and loaded from files. Done.
 4. The server, deployed to Fly.io and serving the editor.
 5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts.
 6. Uploading, following along, taking over and conflicts.
