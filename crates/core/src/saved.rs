@@ -27,6 +27,9 @@ struct Saved {
 	document: Document,
 }
 
+/// The most characters a list or set can hold, so that a damaged file can't exhaust memory.
+const MOST: u64 = 1 << 24;
+
 /// Why a saved document can't be restored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
@@ -65,7 +68,7 @@ impl Document {
 		}
 	}
 
-	// spec: DOC#keeping-the-document
+	// spec: SAV#file
 	pub fn restore(json: &str) -> Result<Self, Unreadable> {
 		let damaged = |e: serde_json::Error| Unreadable::Damaged(e.to_string());
 		let Header { version } = serde_json::from_str(json).map_err(damaged)?;
@@ -175,9 +178,11 @@ pub(crate) mod runs {
 
 	pub fn deserialize<'de, T: Atoms, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
 		let runs = Vec::<(u32, u32)>::deserialize(from)?;
-		if runs
-			.iter()
-			.any(|(first, n)| first.checked_add(*n).is_none())
+		let total: u64 = runs.iter().map(|&(_, n)| u64::from(n)).sum();
+		if total > MOST
+			|| runs
+				.iter()
+				.any(|(first, n)| first.checked_add(*n).is_none())
 		{
 			return Err(D::Error::custom("a run of characters is too long"));
 		}

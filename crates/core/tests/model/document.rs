@@ -94,6 +94,10 @@ fn unreadable_documents_are_refused() {
 		Document::restore(&saved[..saved.len() / 2]),
 		Err(Unreadable::Damaged(_))
 	));
+	assert!(matches!(
+		Document::restore(&saved.replacen("[[0,33]]", "[[0,4000000000]]", 1)),
+		Err(Unreadable::Damaged(_))
+	));
 	assert_eq!(
 		Document::restore(&saved.replacen("\"version\":1", "\"version\":2", 1)),
 		Err(Unreadable::Version(2))
