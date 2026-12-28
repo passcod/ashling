@@ -6,6 +6,15 @@ status: draft
 
 Questions and observations from using the layered editor proof of concept, parked until the author has tried it properly and formed an opinion.
 
+## Feedback
+
+From the author's first go with typing and transformation layers; fixed and floating classifications are still to be tried.
+
+- With the active layer marked, the panel repeated its whole text while typing and pushed the layer controls down. Areas are now listed only for a selection, as short excerpts.
+- The active layer is mostly not wanted marked. New transformation layers now start with their markings hidden.
+- There was no room for the name in the new layer form. Its fields are now stacked.
+- Replacing a selection from the panel had no purpose over typing or deleting, and did the same thing underneath. The control is gone.
+
 ## Open questions
 
 Q1 to Q5 are Q30 and Q32 to Q35 from the [proof of concept working doc](../layered-editor-poc/working-doc.md#open-questions).
@@ -16,6 +25,7 @@ Q1 to Q5 are Q30 and Q32 to Q35 from the [proof of concept working doc](../layer
 - [ ] **Q4. Edits across a floating boundary.** When an edit replaces text that straddles a floating area's boundary, does the new text fall inside the area, outside it, or split at some point? Likewise deleting all of an area's text: does the area remain as a zero-width point, or go? The build puts the new text inside the area, and removes an area whose text is all deleted.
 - [ ] **Q5. Cursor side when the boundary isn't visible.** With the layer's markings off, the author can't choose a side. Which side does an insertion land on: inside, outside, or whichever side the cursor came from? The build lands it outside the area.
 - [ ] **Q6. Partly overlapped replacements.** How should a partly overlapped replacement behave when reverted or unapplied? See [below](#partly-overlapped-replacements).
+- [ ] **Q7. Markings of new classification layers.** Should a new classification layer start unmarked too, as transformation layers do? The build starts it marked, since classifying text would otherwise show nothing.
 
 ### Partly overlapped replacements
 
