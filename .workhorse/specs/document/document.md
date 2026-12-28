@@ -17,6 +17,9 @@ All of a document's text MUST come from its [layers](../overview.md#layer).
 The editor MUST save every change as it happens, without the author asking.
 Reloading MUST restore the document's branches, layers, layer states and the active layer's edit history exactly.
 Reloading MUST NOT change any layer.
+The time to open a document MUST grow no faster than in proportion to its size.
+The editor MUST NOT discard any saved record of a document until it has checked that what replaces it restores the same document.
+The editor MUST NOT let a document be changed from two places in the same browser at once: while it is open in one tab, another MUST say so rather than open it, and MUST open it once the first is closed.
 The editor SHOULD ask the browser not to discard its saved documents when storage runs short.
 
 ## Working offline

@@ -77,4 +77,6 @@ Scenarios a person has to run are manual test cases, not listed here.
 
 ## Properties
 
+- [x] Over random sequences of typing, declaring, toggling, reverting and forking: saving a document's state and restoring it gives the same document (verifies spec: DOC#keeping-the-document)
+- [x] A damaged saved state is refused, not opened (verifies spec: DOC#keeping-the-document)
 - [x] Over random sequences of typing, declaring, toggling, reverting and forking: no text is lost or duplicated, every branch is wholly computable, markings never change the projection, and replaying the log reproduces the state exactly
