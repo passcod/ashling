@@ -17,10 +17,8 @@ const REFUSALS: Record<string, string> = {
   empty: "That changes nothing.",
   notActive: "Only the active layer and floating classification layers can be added to.",
   noSuchLayer: "That layer isn't in this branch.",
-  noSuchArea: "That area no longer exists.",
   wrongKind: "That layer is of the wrong kind for this.",
   needsTransformationLayer: "Start a transformation layer first.",
-  nothingToRevert: "No part of that area is free to revert.",
   nothingUnapplied: "No layer is unapplied.",
   nothingToUndo: "Nothing to undo in the active layer.",
   nothingToRedo: "Nothing to redo in the active layer.",
@@ -99,18 +97,6 @@ export function App(props: { session: Session }) {
 
   const selecting = createMemo(() => selection().from !== selection().to);
 
-  /** Each marked layer's areas that the selection touches. */
-  const touched = createMemo(() => {
-    const { from, to } = selection();
-    const areas = new Map<LayerId, Set<number>>();
-    if (from === to) return areas;
-    for (const m of view().marks) {
-      if (m.from >= to || from >= m.to) continue;
-      areas.set(m.layer, (areas.get(m.layer) ?? new Set()).add(m.area));
-    }
-    return areas;
-  });
-
   onSettled(() => {
     editor = createEditor(host!, {
       changes(changes: Change[], side) {
@@ -169,20 +155,6 @@ export function App(props: { session: Session }) {
     const name = newName().trim() || undefined;
     act((core) => core.newLayer(kind, newKind() === "floating", name, Date.now()));
     setNewName("");
-  };
-
-  // spec: REV#reverts
-  const revert = (layer: LayerId) => {
-    const now = Date.now();
-    // Last first, as reverting an area of the active layer can renumber the ones after it.
-    const areas = [...(touched().get(layer) ?? [])].toSorted((a, b) => b - a);
-    const refusals = areas.map((area) =>
-      props.session.run((core) => core.revert(layer, area, now)),
-    );
-    const refusal = refusals.every(Boolean) ? refusals[0] : undefined;
-    setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
-    refresh();
-    if (!narrow()) editor?.focus();
   };
 
   // spec: EDT#declaring-areas
@@ -325,15 +297,6 @@ export function App(props: { session: Session }) {
                         />
                         marked
                       </label>
-                      <Show when={layer().kind === "transformation" && layer().shown}>
-                        <button
-                          title="Revert the marked areas the selection touches"
-                          disabled={preview() || !touched().has(layer().id)}
-                          onClick={() => revert(layer().id)}
-                        >
-                          Revert
-                        </button>
-                      </Show>
                       <Show
                         when={
                           layer().kind === "classification" && (layer().floating || layer().active)
