@@ -245,7 +245,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           };
         }),
         EditorView.updateListener.of((update) => {
-          if (update.selectionSet) {
+          if (update.selectionSet || update.docChanged) {
             const sel = update.state.selection.main;
             host.selection(sel.from, sel.to);
           }

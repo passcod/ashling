@@ -114,14 +114,11 @@ impl Editor {
 		from: usize,
 		to: usize,
 		layer: Option<Ts<LayerId>>,
-		output: Option<String>,
 		now: f64,
 	) -> Result<Ops, JsValue> {
 		let layer = opt(layer)?;
 		let (from, to) = (self.chars(from), self.chars(to));
-		ops(self
-			.doc
-			.declare_area(from, to, layer, output.as_deref(), now as u64))
+		ops(self.doc.declare_area(from, to, layer, None, now as u64))
 	}
 
 	#[wasm_bindgen(js_name = newLayer)]

@@ -33,8 +33,14 @@ export function colour(layer: LayerId): string {
   return `oklch(0.62 0.17 ${(layer * 137.508) % 360})`;
 }
 
+/** The most characters of an area's text to show outside the document. */
+const EXCERPT = 60;
+
+// spec: LST#markings
 function quote(text: string): string {
-  return text === "" ? "nothing" : `“${text}”`;
+  if (text === "") return "nothing";
+  const chars = Array.from(text.slice(0, 2 * EXCERPT + 2));
+  return chars.length > EXCERPT ? `“${chars.slice(0, EXCERPT).join("")}…”` : `“${text}”`;
 }
 
 function stateLabel(layer: LayerView): string {
@@ -55,7 +61,6 @@ export function App(props: { session: Session }) {
   const [view, setView] = createSignal<View>(() => props.session.view());
   const [message, setMessage] = createSignal<string>();
   const [selection, setSelection] = createSignal({ from: 0, to: 0 });
-  const [replacement, setReplacement] = createSignal("");
   const [newKind, setNewKind] = createSignal<NewKind>("transformation");
   const [newName, setNewName] = createSignal("");
   const [narrow, setNarrow] = createSignal(false);
@@ -94,12 +99,15 @@ export function App(props: { session: Session }) {
   };
 
   // spec: LST#markings
-  const underCursor = createMemo(() => {
+  const selected = createMemo(() => {
     const { from, to } = selection();
-    return view().marks.filter((m) =>
-      from === to ? m.from <= from && from <= m.to : m.from < to && from < m.to,
-    );
+    return from === to ? [] : view().marks.filter((m) => m.from < to && from < m.to);
   });
+
+  // spec: EDT#declaring-areas
+  const classifiable = createMemo(
+    () => selection().from !== selection().to && active()?.kind === "classification",
+  );
 
   onSettled(() => {
     editor = createEditor(host!, {
@@ -162,9 +170,9 @@ export function App(props: { session: Session }) {
   };
 
   // spec: EDT#declaring-areas
-  const declare = (layer?: LayerId, output?: string) => {
+  const declare = (layer?: LayerId) => {
     const { from, to } = selection();
-    act((core) => core.declare(from, to, layer, output, Date.now()));
+    act((core) => core.declare(from, to, layer, Date.now()));
   };
 
   // spec: DOC#export
@@ -236,53 +244,36 @@ export function App(props: { session: Session }) {
         <aside class="panel" inert={narrow() && !panelOpen()}>
           <section>
             <h2>Selection</h2>
-            <Show
-              when={selection().from !== selection().to}
-              fallback={<p class="hint">Select text to declare an area.</p>}
-            >
-              <Show when={active()?.kind === "transformation"}>
-                <form
-                  class="row"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    declare(undefined, replacement());
-                    setReplacement("");
-                  }}
-                >
-                  <input
-                    placeholder="Replace with (may be empty)"
-                    value={replacement()}
-                    onInput={(e) => setReplacement(e.currentTarget.value)}
-                  />
-                  <button disabled={preview()}>Replace</button>
-                </form>
-              </Show>
-              <Show when={active()?.kind === "classification"}>
-                <button disabled={preview()} onClick={() => declare()}>
-                  Classify as {active()?.label}
-                </button>
-              </Show>
+            <Show when={!classifiable() && selected().length === 0}>
+              <p class="hint">Select marked text to see its layer or revert it.</p>
             </Show>
-            <For each={underCursor()} keyed={(m) => `${m.layer}:${m.area}:${m.from}`}>
-              {(mark) => {
-                const layer = () => layerById().get(mark().layer);
-                return (
-                  <div class="area" style={{ "--c": colour(mark().layer) }}>
-                    <span>{describe(mark())}</span>
-                    <Show when={layer()?.kind === "transformation"}>
-                      <button
-                        disabled={preview()}
-                        onClick={() =>
-                          act((core) => core.revert(mark().layer, mark().area, Date.now()))
-                        }
-                      >
-                        Revert
-                      </button>
-                    </Show>
-                  </div>
-                );
-              }}
-            </For>
+            <Show when={classifiable()}>
+              <button disabled={preview()} onClick={() => declare()}>
+                Classify as {active()?.label}
+              </button>
+            </Show>
+            <div class="areas">
+              <For each={selected()} keyed={(m) => `${m.layer}:${m.area}:${m.from}`}>
+                {(mark) => {
+                  const layer = () => layerById().get(mark().layer);
+                  return (
+                    <div class="area" style={{ "--c": colour(mark().layer) }}>
+                      <span>{describe(mark())}</span>
+                      <Show when={layer()?.kind === "transformation"}>
+                        <button
+                          disabled={preview()}
+                          onClick={() =>
+                            act((core) => core.revert(mark().layer, mark().area, Date.now()))
+                          }
+                        >
+                          Revert
+                        </button>
+                      </Show>
+                    </div>
+                  );
+                }}
+              </For>
+            </div>
           </section>
           <section>
             <h2>New layer</h2>

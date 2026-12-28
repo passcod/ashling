@@ -224,15 +224,16 @@ select {
   margin: 0;
 }
 
-.row,
 .new-layer {
   display: flex;
+  flex-direction: column;
   gap: 0.4rem;
 }
 
-.row input,
-.new-layer input {
-  flex: 1;
+/* However many areas a selection covers, the sections below stay within reach. */
+.areas {
+  max-height: 12rem;
+  overflow: auto;
 }
 
 .area {
@@ -247,6 +248,8 @@ select {
 
 .area span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .layers {
