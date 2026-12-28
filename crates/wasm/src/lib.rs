@@ -55,6 +55,20 @@ impl Editor {
 		Document::replay(&log).map(Self::from).map_err(refused)
 	}
 
+	/// The document's whole state, checked to restore the same document.
+	pub fn save(&self) -> Result<String, JsError> {
+		self.doc.save().map_err(JsError::from)
+	}
+
+	/// Rebuilds a document from its saved state and the operations logged since.
+	pub fn restore(saved: &str, log: Ops) -> Result<Editor, JsError> {
+		let mut doc = Document::restore(saved)?;
+		for op in &log {
+			doc.apply(&op.to_rust()?)?;
+		}
+		Ok(Self::from(doc))
+	}
+
 	/// The projection, with offsets in UTF-16 code units.
 	pub fn view(&mut self) -> Result<Ts<View>, JsValue> {
 		to_js(&self.projection())
