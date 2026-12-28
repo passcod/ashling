@@ -32,6 +32,22 @@ updates:
           - patch
           - minor
 
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+      include: scope
+    cooldown:
+      default-days: 7
+    ignore:
+      # Has to change together with the system the deploy job runs on.
+      - dependency-name: ubuntu
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+
   - package-ecosystem: npm
     directory: /web
     schedule:

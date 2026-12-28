@@ -51,6 +51,18 @@ dev: bindings web-deps
 web-build: (bindings "release") web-deps
     cd web && npm run build
 
+# Run the server, with the editor as last built by web-build
+serve *args:
+    cargo run -p ashling-server -- serve {{ args }}
+
+# Gather what the server's container image holds into target/image, with the editor from web/dist
+image-files:
+    cargo build -p ashling-server --profile dist --locked
+    rm -rf target/image
+    mkdir -p target/image
+    cp target/dist/ashling-server target/image/
+    cp -r web/dist target/image/editor
+
 # Lint, type-check and check formatting of the front end
 web-lint: bindings web-deps
     cd web && npm run --silent lint
