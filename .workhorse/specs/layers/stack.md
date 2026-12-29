@@ -18,7 +18,8 @@ A new layer MUST go on top of the stack, beneath any [floating classification la
 ## Active layer
 
 The [active layer](../overview.md#active-layer) is the topmost layer of the active branch that is not a floating classification layer.
-The editor MUST NOT add areas to any layer other than the active layer and the floating classification layers.
+The editor MUST NOT add areas to any layer other than the active layer and the floating classification layers, except the layers of a transcript while [more of it](../voice/dictation.md#writing-while-recording) is put in.
+Putting more of a transcript in MUST NOT change or remove anything that a layer above its layers added, removed or marked.
 
 > [!NOTE]
 > Every layer below the active one has layers anchored in its output, so adding to it would change the text those layers were written against. Nothing is anchored on a floating classification layer, so adding to one changes nothing else.

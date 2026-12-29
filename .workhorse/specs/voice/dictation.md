@@ -47,14 +47,35 @@ A recording is kept under `recordings/<account>/<recording>/`, as `sound`, the a
 | `length` | how long it is in milliseconds; left out when not known |
 | `document` | the document it belongs to; left out when it has none |
 | `transcript` | what was heard in it; left out until it is transcribed |
+| `through` | how much of it `transcript` covers, in milliseconds; left out when that is all of it |
+| `put` | how many characters of `transcript` were put in the document, where not all were; left out otherwise |
 | `marks` | the [sentences that aren't the text](#what-isnt-the-text), as an array of objects with `from` and `to`, counted in characters of the transcript, and `kind`; left out until it is sorted |
 | `placed` | `true` once its transcript was put in the document; left out otherwise |
 
 In place of a deleted recording there is only an empty object named `removed`.
 
+## Writing while recording
+
+Where the author is signed in and has chosen it, the editor MUST write what they say while they are still recording.
+The editor MUST ask them before first doing so, saying that the sound is sent to another company as they speak, MUST remember their answer, and MUST let them change it.
+
+What is heard MUST be shown within a few seconds at the place where the text will go, set apart from the text of the document.
+It is a preview, which can be wrong or missing: it MUST NOT be part of the document.
+
+The recording is split into passages.
+A passage SHOULD end at a pause between sentences, and the pause needed SHOULD be shorter the longer the passage is.
+Each passage MUST be [transcribed](#transcription) on its own once it ends, and the transcript MUST go [in the document](#putting-a-transcript-in-the-document) in place of its preview.
+What is left when recording stops is the last passage.
+No part of a recording MUST be missing from the passages, or in two of them.
+
+Recording MUST NOT wait for any of this, or fail with it.
+Where the preview is lost, the editor MUST try to get it back, and passages MUST still be put in.
+Where a passage can't be transcribed or put in, the editor MUST tell the author, those after it MUST wait for it, and it MUST be tried again when the next one ends and when recording stops.
+If it still can't be then, the author MUST be able to ask for the rest later, without what is already in the document being put in again.
+
 ## Transcription
 
-A recording MUST be sent to be transcribed only when the author asks for that recording, which they MUST be able to do as they stop it.
+A recording MUST be sent to be transcribed only when the author asks for that recording, which they MUST be able to do as they stop it, or has chosen to have it [written while recording](#writing-while-recording).
 The server MUST refuse to transcribe for anyone who isn't signed in.
 Being asked to transcribe a recording MUST NOT by itself make the server keep it or its transcript.
 The server MUST NOT write the contents of either to its logs.
@@ -74,7 +95,7 @@ Transcripts of recordings made one after another at the same place MUST be put i
 A recording transcribed later MUST have its transcript put in where the cursor is when the author asks.
 If the author hasn't placed the cursor since opening the document, its end counts as where the cursor is.
 
-The whole transcript, as recognised, MUST go in a [layer](../overview.md#layer) of its own.
+The whole transcript of a recording, as recognised, MUST go in a [layer](../overview.md#layer) of its own, which all its [passages](#writing-while-recording) share.
 The editor MUST set it apart with a space from a word it would otherwise run into.
 It MUST NOT change or remove any text already in the document.
 Anything the editor then tidies MUST be in layers above that one, so that the author can see and unapply it.

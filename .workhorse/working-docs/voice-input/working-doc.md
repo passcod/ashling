@@ -124,15 +124,34 @@ This is one recording by one author, and the kinds were thought up from the same
 
 The rules and the marks are separate, which also gives a mode with no AI after recognition.
 
+## Text while speaking
+
+What the [design notes](../../../docs/design-notes.md) ask for: provisional text while speaking, settled passages at natural breaks, the original sound of each transcribed again by the more accurate model, and tidying and sorting as each is done, with speaking never waiting for any of it.
+
+1. The sound is recorded as before, on its own. Whatever happens to the rest, the recording is whole.
+2. While recording, the sound also goes through the server to live recognition. What it hears is shown at the place where the text will go, in a lighter style. It isn't in the document: it can't be edited, isn't saved, and is only there to be glanced at.
+3. The editor listens for pauses. A passage ends at a pause where the live text has come to the end of a sentence, so that a pause for thought in the middle of one doesn't cut it. How long the pause has to be depends on how long the passage already is, starting from about a second and 15 seconds of passage.
+4. Each passage is transcribed by Scribe v3, as whole recordings were, and that replaces its live text and goes in the document. So everything in the document is of the same quality with or without live text, and losing live recognition loses only the preview.
+5. Fillers are left out and asides marked for each passage as it goes in.
+
+All of a recording's passages go in one "Transcript" layer and one "Fillers" layer. Otherwise a long session would leave dozens. That needs the core to add to a layer that has others above it, which is safe for new text and for leaving out words from it, since nothing above can depend on them.
+
+Live text can't replace the second transcription yet, since nobody has compared their accuracy. Doing both costs about 0.45 US dollars an hour.
+
+Left for later: speaking into the phone while writing on the computer. Only one place can write in a document at a time, so for now passages stay with the recording while another device has the document.
+
 ## What is built
 
 Recording in a document, keeping recordings in the account, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer and notes, instructions and retakes marked in others: see the [dictation spec](../../specs/voice/dictation.md).
+
+[Text while speaking](#text-while-speaking), as described above, for authors who turn it on. Live recognition itself has only been tried against a stand-in, as it can't be reached from where this is developed.
 
 Still to come:
 
 - Marking for anyone but the author, which needs Q4 settled.
 - New Zealand spelling, "like" and stumbles, as layers of their own.
-- Text appearing while recording.
+- Trying [text while speaking](#text-while-speaking) with a real voice: how good the live text is, and whether passages end in the right places.
+- Speaking into one device while writing on another.
 
 ## Open questions
 
