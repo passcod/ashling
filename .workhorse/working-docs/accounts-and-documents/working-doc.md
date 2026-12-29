@@ -74,7 +74,7 @@ No database. Tigris object storage, which has 5 GB, 10,000 writes and 100,000 re
 
 - An object per invite, rather than one file of them, means redeeming one can't clobber another. Codes are long and random, so a plain hash is enough. A command on the server binary, run through Fly's console, makes a code, stores its hash and prints it.
 - A passkey carries the account identifier it was created with and hands it back on signing in, so there is no need for an index from passkey to account.
-- Every write is conditional on the object being the version last read. That is what detects conflicts, and what makes an invite work only once. The write lock can then live in the server's memory: losing it is an inconvenience, not a danger. Tigris documents conditional writes; the exact behaviour is to be checked against the real service.
+- Every write is conditional on the object being the version last read. That is what detects conflicts, and what makes an invite work only once. The write lock can then live in the server's memory: losing it is an inconvenience, not a danger. Tigris documents conditional writes. Making an invite checks that the storage really refuses a conflicting change, and gives no link if it doesn't. RustFS stands in for Tigris when testing.
 - 10,000 writes a month rules out uploading every few seconds. Uploading after a pause in typing, at most about once a minute, and when leaving the document, is about 60 an hour at worst. The browser still saves every change at once.
 
 ### Snapshots
@@ -105,7 +105,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 2. The core stays fast on long documents, and a document can be saved as its state. Done.
 3. Several documents in the browser, whole documents saved to and loaded from files. Done.
 4. The server, deployed to Fly.io and serving the editor. The app, its token and the domain are set up, so every push to main deploys it. Done.
-5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts.
+5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts. Built and [specified](../../specs/server/accounts.md); they appear once a bucket is attached.
 6. Uploading, following along, taking over and conflicts.
 
 ## Open questions
