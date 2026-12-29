@@ -117,7 +117,7 @@ export async function signOut(): Promise<void> {
 }
 
 // spec: DIC#transcription
-/** Has a recording transcribed, expecting the names given one to a line. */
+/** What is said in a recording, if anything, expecting the names given one to a line. */
 export async function transcribe(recording: Blob, names: string): Promise<string> {
   const path = `transcripts?${new URLSearchParams({ names })}`;
   const response = await reach(path, { method: "POST", body: recording });
@@ -127,14 +127,14 @@ export async function transcribe(recording: Blob, names: string): Promise<string
     throw new Error((await response.text()) || "The recording couldn't be transcribed.");
   }
   const { text } = (await response.json()) as { text: string };
-  if (text.trim() === "") throw new Error("No words were heard in that recording.");
-  return text;
+  return text.trim();
 }
 
 // spec: DIC#what-isnt-the-text
-/** Finds what in a transcript isn't meant for the text, or returns nothing if that isn't offered. */
-export async function findAsides(transcript: string): Promise<Aside[] | undefined> {
-  const response = await send("POST", "asides", { transcript });
+/** Finds what in a transcript isn't meant for the text, or returns nothing if that isn't offered.
+ * `before` is what was said just before it. */
+export async function findAsides(transcript: string, before: string): Promise<Aside[] | undefined> {
+  const response = await send("POST", "asides", { before, transcript });
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error((await response.text()) || "Try again later.");
   return ((await response.json()) as { marks: Aside[] }).marks;

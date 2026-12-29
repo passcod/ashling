@@ -136,13 +136,24 @@ class CoveredWidget extends WidgetType {
 
 /** Shows where a transcript will go. */
 class PlaceWidget extends WidgetType {
-  override eq(): boolean {
-    return true;
+  constructor(readonly heard: string) {
+    super();
+  }
+  override eq(other: PlaceWidget): boolean {
+    return other.heard === this.heard;
   }
   toDOM(): HTMLElement {
     const el = document.createElement("span");
-    el.className = "place";
     el.title = "What you're recording goes here";
+    const place = document.createElement("span");
+    place.className = "place";
+    if (this.heard) {
+      const heard = document.createElement("span");
+      heard.className = "heard";
+      heard.textContent = ` ${this.heard} `;
+      el.append(heard);
+    }
+    el.append(place);
     return el;
   }
 }
@@ -162,6 +173,8 @@ export interface Editor {
   /** Where that place now is, if it was marked. */
   held(place: string): number | undefined;
   release(place: string): void;
+  /** Shows what was heard that is to go there. */
+  preview(place: string, heard: string): void;
   /** Where the cursor is. */
   cursor(): number;
   /** Says that the view to show next has text put in at `at`, and is otherwise the same. */
@@ -177,6 +190,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   let covered: Span[] = [];
   let editable = true;
   const places = new Map<string, number>();
+  /** What was heard that is to go there. */
+  const previews = new Map<string, string>();
   let insertion: number | undefined;
   /** Whether the author has put the cursor somewhere. */
   let placed = false;
@@ -229,8 +244,12 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
       ranges.push(cover(widget).range(from, to));
     }
     // spec: DIC#putting-a-transcript-in-the-document
-    for (const place of new Set(places.values())) {
-      ranges.push(Decoration.widget({ widget: new PlaceWidget(), side: 1 }).range(place));
+    const here = new Map<number, string>();
+    for (const [place, offset] of places) {
+      here.set(offset, [here.get(offset), previews.get(place)].filter(Boolean).join(" "));
+    }
+    for (const [offset, heard] of here) {
+      ranges.push(Decoration.widget({ widget: new PlaceWidget(heard), side: 1 }).range(offset));
     }
     return Decoration.set(ranges, true);
   };
@@ -411,7 +430,13 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     },
     held: (place: string) => places.get(place),
     release(place: string) {
+      previews.delete(place);
       if (places.delete(place)) redraw(cm);
+    },
+    preview(place: string, heard: string) {
+      if (!places.has(place)) return;
+      previews.set(place, heard);
+      redraw(cm);
     },
     cursor,
     inserting(at: number) {

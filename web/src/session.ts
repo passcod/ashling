@@ -426,6 +426,11 @@ export class Session {
     return undefined;
   }
 
+  /** The layer of the transcript put in last. */
+  transcriptLayer(): LayerId | undefined {
+    return this.editor.transcriptLayer();
+  }
+
   /** What to hide of the text to hide what classification layers cover. */
   covered(layers: LayerId[]): Span[] {
     return layers.length > 0 ? this.editor.covered(layers) : [];

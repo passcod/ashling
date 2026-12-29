@@ -1,7 +1,7 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
-import { type Recording, unsent } from "./recordings.js";
+import { type Recording, partial, unsent } from "./recordings.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -27,18 +27,37 @@ function extension(type: string): string {
 // spec: DIC#recording
 export function RecordingBar(props: { dictation: Dictation; signedIn: boolean }) {
   const { recorder, message, trouble, transcribing, time, stop } = props.dictation;
+  const { asking, answered, writing, writeLive, record } = props.dictation;
+  const answer = (wanted: boolean) => {
+    writeLive(wanted);
+    answered();
+    // The microphone can only be asked for from here, as the click is what allows it.
+    void record();
+  };
   return (
     <>
+      <Show when={asking()}>
+        <div class="preview-banner" role="group" aria-label="Before you record">
+          <span>
+            Ashling can write what you say as you speak. The sound is then sent to ElevenLabs while
+            you record. <a href="/privacy">Privacy</a>
+          </span>
+          <button onClick={() => answer(true)}>Write as I speak</button>
+          <button onClick={() => answer(false)}>Only record</button>
+        </div>
+      </Show>
       <Show when={recorder()}>
         <div class="preview-banner recording-bar">
           <i class="light" aria-hidden="true" />
           <span>
             Recording <b role="timer">{lasting(time())}</b>
           </span>
-          <Show when={props.signedIn}>
+          <Show when={props.signedIn && !writing()}>
             <button onClick={() => stop(true)}>Stop and transcribe</button>
           </Show>
-          <button onClick={() => stop(false)}>{props.signedIn ? "Just stop" : "Stop"}</button>
+          <button onClick={() => stop(false)}>
+            {props.signedIn && !writing() ? "Just stop" : "Stop"}
+          </button>
         </div>
       </Show>
       <Show when={transcribing().length > 0}>
@@ -64,6 +83,7 @@ export function RecordingsSection(props: {
   signedIn: boolean;
 }) {
   const { kept, names, expect, attempt, write, add, sound, transcribing } = props.dictation;
+  const { live, writeLive } = props.dictation;
   const [playing, setPlaying] = createSignal<{ id: string; address: string }>();
   let picker: HTMLInputElement | undefined;
   let address: string | undefined;
@@ -120,7 +140,8 @@ export function RecordingsSection(props: {
                 <span class="hint">
                   {[
                     recording().length === undefined ? "" : lasting(recording().length ?? 0),
-                    recording().placed ? "in the text" : "",
+                    partial(recording()) ? "partly in the text" : "",
+                    recording().placed && !partial(recording()) ? "in the text" : "",
                     // spec: DIC#recordings-in-an-account
                     props.signedIn && unsent(recording()) ? "not uploaded yet" : "",
                   ]
@@ -132,13 +153,15 @@ export function RecordingsSection(props: {
                 <button
                   disabled={props.blocked || transcribing().includes(recording().id)}
                   title="Goes where the cursor is"
-                  onClick={() => write(recording())}
+                  onClick={() => write(recording(), recording().placed && !partial(recording()))}
                 >
-                  {recording().transcript === undefined
-                    ? "Transcribe"
-                    : recording().placed
-                      ? "Put in again"
-                      : "Put in"}
+                  {partial(recording())
+                    ? "Put in the rest"
+                    : recording().transcript === undefined || recording().through !== undefined
+                      ? "Transcribe"
+                      : recording().placed
+                        ? "Put in again"
+                        : "Put in"}
                 </button>
                 <button onClick={() => play(recording())}>Play</button>
                 <button onClick={() => save(recording())}>Save</button>
@@ -164,6 +187,16 @@ export function RecordingsSection(props: {
         hidden
         onChange={(e) => choose(e.currentTarget)}
       />
+      <Show when={props.signedIn}>
+        <label>
+          <input
+            type="checkbox"
+            checked={live()}
+            onChange={(e) => writeLive(e.currentTarget.checked)}
+          />{" "}
+          Write as I speak
+        </label>
+      </Show>
       <details>
         <summary>Names to expect</summary>
         <textarea
@@ -179,7 +212,8 @@ export function RecordingsSection(props: {
         {props.signedIn
           ? "Recordings are kept in your account."
           : "Recordings stay in this browser until you sign in."}{" "}
-        Transcribing one sends it to ElevenLabs. <a href="/privacy">Privacy</a>
+        Transcribing one sends it to ElevenLabs, and so does writing as you speak.{" "}
+        <a href="/privacy">Privacy</a>
       </p>
     </section>
   );

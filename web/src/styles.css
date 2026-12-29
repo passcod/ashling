@@ -406,6 +406,11 @@ button:disabled .light {
   background: #d22;
 }
 
+.heard {
+  color: #777;
+  font-style: italic;
+}
+
 .recordings ul {
   list-style: none;
   margin: 0 0 0.6rem;

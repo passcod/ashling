@@ -21,6 +21,10 @@ export interface About {
   document?: string;
   /** What was heard in it, once transcribed. */
   transcript?: string;
+  /** How much of it that covers, in milliseconds, or none if that's all of it. */
+  through?: number;
+  /** How many characters of that were put in the document, if only some were. */
+  put?: number;
   /** What in it isn't meant for the text, once that has been asked. */
   marks?: Aside[];
   /** Whether its transcript was put in the document. */
@@ -37,9 +41,24 @@ export interface Recording extends About {
   deleted?: boolean;
 }
 
+/** What to change, with nothing for what isn't known any more. */
+export type Revision = { [K in keyof About]?: About[K] | undefined };
+
+function revise(recording: Recording, revision: Revision): void {
+  Object.assign(recording, revision);
+  for (const [key, value] of Object.entries(revision)) {
+    if (value === undefined) Reflect.deleteProperty(recording, key);
+  }
+}
+
 /** Whether something about it isn't in the account yet. */
 export function unsent({ changed = 0, synced }: Recording): boolean {
   return changed !== synced?.at;
+}
+
+/** Whether only some of what it says is in the text. */
+export function partial({ placed, put, through }: Recording): boolean {
+  return placed === true && (put !== undefined || through !== undefined);
 }
 
 /** Held while a recording is being made, in whichever tab. */
@@ -105,8 +124,12 @@ export class Recordings {
   }
 
   /** Changes something for the account to know too. */
-  revise(id: string, revision: Partial<About>): Promise<Recording | undefined> {
-    return this.update(id, (r) => ({ ...r, ...revision, changed: (r.changed ?? 0) + 1 }));
+  revise(id: string, revision: Revision): Promise<Recording | undefined> {
+    return this.update(id, (r) => {
+      const revised = { ...r, changed: (r.changed ?? 0) + 1 };
+      revise(revised, revision);
+      return revised;
+    });
   }
 
   /** Adds what follows on from the parts already there, and says what is now known of it. */
@@ -164,7 +187,7 @@ export interface Telling {
 // spec: DIC#recording
 /** A recording being made. */
 export class Recorder {
-  private readonly recording: Recording;
+  readonly recording: Recording;
   private readonly recorder: MediaRecorder;
   /** What has been recorded and not saved yet. */
   private waiting: Blob[] = [];
@@ -178,7 +201,7 @@ export class Recorder {
 
   private constructor(
     private readonly recordings: Recordings,
-    private readonly microphone: MediaStream,
+    readonly microphone: MediaStream,
     document: string,
     private readonly telling: Telling,
   ) {
@@ -191,6 +214,8 @@ export class Recorder {
       document,
     };
     this.recorder.addEventListener("dataavailable", ({ data }) => {
+      // Some browsers only settle on one once they record.
+      this.recording.type = this.recorder.mimeType || data.type;
       if (data.size > 0) this.waiting.push(data);
       this.save();
     });
@@ -233,6 +258,12 @@ export class Recorder {
 
   get id(): string {
     return this.recording.id;
+  }
+
+  /** Takes note of something to keep with it. */
+  describe(revision: Revision): void {
+    revise(this.recording, revision);
+    this.save();
   }
 
   get startedAt(): number {
@@ -278,6 +309,12 @@ export class Recorder {
       this.save();
       // oxlint-disable-next-line no-await-in-loop -- as above
       await this.saving;
+    }
+    // It may have been told something meanwhile.
+    for (let last; last !== this.saving;) {
+      last = this.saving;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await last;
     }
     this.release();
     this.telling.ended(this.recording, this.asked);

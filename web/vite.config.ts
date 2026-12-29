@@ -34,7 +34,7 @@ export default defineConfig({
   base: "./",
   plugins: [solid(), listFiles()],
   // For trying accounts: `just serve --in-memory --origin http://localhost:5173`.
-  server: { proxy: { "/api": "http://localhost:8080" } },
+  server: { proxy: { "/api": { target: "http://localhost:8080", ws: true } } },
   build: {
     target: "es2023",
     rolldownOptions: {
