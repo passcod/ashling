@@ -9,41 +9,41 @@ Your documents stay in your browser.
 They are not sent to the server.
 Clearing the browser's data for this site deletes them.
 
-Recordings of your voice stay in the browser you made them in, with or without an account, until you delete them there or clear its data.
-They leave it only when you ask for one to be transcribed.
+So do recordings of your voice.
 
 ## With an account
 
 The server keeps:
 
 - your documents, including their titles, layers and edit history, so also text you have since deleted from them
+- recordings of your voice that you made in Ashling or added to it, including those made before you signed in, and their transcripts
 - the public keys of your passkeys, any names you give them, when each was added and last used, and a random identifier for your account
 - when and with which passkey you signed in, for each browser that is signed in
 - which invite the account was created with
 
 It does not ask for your name, your email address or a password.
-Each browser you sign in with also keeps a copy of all your documents, so that you can work offline.
-The copy stays there when you sign out.
+Each browser you sign in with also keeps a copy of all your documents, and of the recordings made or played in it, so that you can work offline.
+The copies stay there when you sign out.
 
 ## Who can read your documents
 
-Documents are not encrypted in a way that hides them from the server, so whoever runs Ashling is able to read them.
+Documents and recordings are not encrypted in a way that hides them from the server, so whoever runs Ashling is able to read and listen to them.
 They will do so only:
 
 - if you ask for help with a document
 - if you lose all your passkeys and ask for your account back, which may mean searching everyone's documents for words you say are in yours
 - if the law requires it
 
-Your documents are not sold, shown to other people, or used to train AI models.
+Your documents and recordings are not sold or shown to other people, and Ashling doesn't use them to train AI models.
 
 ## Other companies
 
-Ashling runs on [Fly.io](https://fly.io/legal/privacy-policy/), and documents are stored with [Tigris](https://www.tigrisdata.com/docs/legal/data-processing/).
-They handle your documents, and the internet address you connect from, in order to provide those services.
+Ashling runs on [Fly.io](https://fly.io/legal/privacy-policy/), and documents and recordings are stored with [Tigris](https://www.tigrisdata.com/docs/legal/data-processing/).
+They handle your documents and recordings, and the internet address you connect from, in order to provide those services.
 They may do so outside the country you live in.
 
 When you ask for a recording to be transcribed, it is sent through Ashling's server to [ElevenLabs](https://elevenlabs.io/privacy-policy), with the names and unusual words you gave.
-Ashling's server doesn't keep the recording or the transcript, except in the document made from it.
+The transcript is kept with the recording, and goes in your document.
 ElevenLabs does keep what it is sent, under its own policy, and may use it to improve its services.
 It isn't told who you are, but a recording is of your voice, and of whatever you say.
 Nothing is sent to ElevenLabs unless you ask for a transcription.
@@ -57,6 +57,8 @@ The only cookie is the one that keeps you signed in.
 
 A deleted document can be restored for 30 days, and is then removed.
 Backup copies are removed no more than 30 days after that.
+A deleted recording is removed at once, along with its transcript, but words already put in a document stay there.
+Deleting a document doesn't delete its recordings: they stay until you delete them.
 To delete your whole account, or to ask for a copy of what is kept about you or a correction to it, get in touch.
 
 ## Contact
