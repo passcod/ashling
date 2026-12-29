@@ -76,7 +76,11 @@ async function showDocument(
   leave();
   if (session) {
     sync.session = session;
-    session.onChange = () => sync.soon();
+    session.onChange = () => {
+      sync.soon();
+      sync.writing.changed();
+    };
+    sync.writing.opened();
     // spec: SYN#removal
     sync.onGone = () => {
       leave();
@@ -87,9 +91,10 @@ async function showDocument(
     show(
       () => <App session={session} library={library} sync={sync} />,
       () => {
+        sync.push();
+        sync.writing.leave();
         sync.session = undefined;
         session.close();
-        sync.push();
       },
     );
     return;

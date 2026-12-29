@@ -69,6 +69,15 @@ impl Editor {
 		Ok(Self::from(doc))
 	}
 
+	/// Applies operations made somewhere else to the same document.
+	// spec: SYN#writing
+	pub fn follow(&mut self, log: Ops) -> Result<(), JsError> {
+		for op in &log {
+			self.doc.apply(&op.to_rust()?)?;
+		}
+		Ok(())
+	}
+
 	/// The projection, with offsets in UTF-16 code units.
 	pub fn view(&mut self) -> Result<Ts<View>, JsValue> {
 		to_js(&self.projection())

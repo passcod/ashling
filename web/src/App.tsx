@@ -27,6 +27,7 @@ const REFUSALS: Record<string, string> = {
   nothingUnapplied: "No layer is unapplied.",
   nothingToUndo: "Nothing to undo in the active layer.",
   nothingToRedo: "Nothing to redo in the active layer.",
+  elsewhere: "This document is being written somewhere else.",
   partlyComputable: "Export isn't available while part of the text can't be computed.",
 };
 
@@ -72,6 +73,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
   const [saving, setSaving] = createSignal(true);
   const [known, setKnown] = createSignal<Synced>();
   const [choosing, setChoosing] = createSignal(false);
+  const [locked, setLocked] = createSignal(() => props.session.locked);
+  const [taking, setTaking] = createSignal(false);
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
   let workspace: HTMLElement | undefined;
@@ -84,7 +87,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     setView(next);
     // The editor reads layer details through the memos as it redraws, so they must be current.
     flush();
-    editor?.sync(next);
+    editor?.sync(next, !props.session.locked);
   };
 
   const act = (action: (core: Core) => Op[]) => {
@@ -113,7 +116,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
   const uploaded = () => {
     const account = props.sync.signedIn();
     const synced = known();
-    if (!account) return undefined;
+    if (!account || locked()) return undefined;
     if (synced && synced.account !== account) return "Not in the account you're signed in to.";
     // The session isn't reactive, but nothing in it changes without one of these doing so.
     void view();
@@ -136,6 +139,17 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     setChoosing(false);
   };
 
+  // spec: SYN#writing
+  const takeOver = async () => {
+    setTaking(true);
+    try {
+      await props.sync.writing.takeOver();
+    } catch {
+      setMessage("The server can't be reached, so writing can't be taken over for now.");
+    }
+    setTaking(false);
+  };
+
   const selecting = createMemo(() => selection().from !== selection().to);
 
   onSettled(() => {
@@ -156,7 +170,14 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
       colour,
       describe,
     });
-    editor.sync(view());
+    editor.sync(view(), !props.session.locked);
+    props.sync.writing.onLocked = (to) => {
+      setLocked(to);
+      setTaking(false);
+      refresh();
+      if (!to && !query.matches) editor?.focus();
+    };
+    setLocked(props.session.locked);
     props.session.onSaving = setSaving;
     props.session.onReplaced = () => {
       setTitle(props.session.title());
@@ -192,6 +213,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
 
     return () => {
       unwatch();
+      props.sync.writing.onLocked = () => {};
       query.removeEventListener("change", onQuery);
       workspace?.removeEventListener("touchstart", onStart);
       workspace?.removeEventListener("touchend", onEnd);
@@ -246,6 +268,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           aria-label="Title"
           placeholder={(view(), props.session.opening()) || "Untitled"}
           value={title()}
+          readonly={locked()}
           onChange={(e) => rename(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
@@ -254,10 +277,10 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
             editor?.focus();
           }}
         />
-        <button disabled={!view().canUndo} onClick={() => act((core) => core.undo())}>
+        <button disabled={!view().canUndo || locked()} onClick={() => act((core) => core.undo())}>
           Undo
         </button>
-        <button disabled={!view().canRedo} onClick={() => act((core) => core.redo())}>
+        <button disabled={!view().canRedo || locked()} onClick={() => act((core) => core.redo())}>
           Redo
         </button>
         <button
@@ -268,6 +291,16 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           {panelOpen() ? "Text" : "Layers"}
         </button>
       </header>
+      <Show when={locked()}>
+        <div class="preview-banner" role="status">
+          <span>
+            This document is being written somewhere else. You can follow along here, or take over.
+          </span>
+          <button disabled={taking()} onClick={takeOver}>
+            {taking() ? "Taking over…" : "Take over"}
+          </button>
+        </div>
+      </Show>
       <Show when={preview()}>
         <div class="preview-banner" role="status">
           <span>
@@ -278,12 +311,16 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
               computed and {view().hidden.length === 1 ? "is" : "are"} hidden.
             </Show>
           </span>
-          <button onClick={() => act((core) => core.fork())}>Fork without unapplied layers</button>
-          <button onClick={() => act((core) => core.leavePreview())}>Leave preview</button>
+          <button disabled={locked()} onClick={() => act((core) => core.fork())}>
+            Fork without unapplied layers
+          </button>
+          <button disabled={locked()} onClick={() => act((core) => core.leavePreview())}>
+            Leave preview
+          </button>
         </div>
       </Show>
       <UpdateBanner />
-      <Show when={known()?.conflict}>
+      <Show when={known()?.conflict && !locked()}>
         <div class="preview-banner" role="alert">
           <span>
             This document was also changed on another device. Whichever version you carry on with,
@@ -327,7 +364,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                 value={newName()}
                 onInput={(e) => setNewName(e.currentTarget.value)}
               />
-              <button>Start</button>
+              <button disabled={locked()}>Start</button>
             </form>
           </section>
           <section>
@@ -359,6 +396,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                           <input
                             type="checkbox"
                             checked={layer().applied}
+                            disabled={locked()}
                             onChange={(e) => {
                               const checked = e.currentTarget.checked;
                               act((core) => core.setState(layer().id, checked, layer().shown));
@@ -371,6 +409,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                         <input
                           type="checkbox"
                           checked={layer().shown}
+                          disabled={locked()}
                           onChange={(e) => {
                             const checked = e.currentTarget.checked;
                             act((core) => core.setState(layer().id, layer().applied, checked));
@@ -384,7 +423,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                         }
                       >
                         <button
-                          disabled={preview() || !selecting()}
+                          disabled={preview() || !selecting() || locked()}
                           onClick={() => declare(layer().id)}
                         >
                           Classify selection

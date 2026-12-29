@@ -125,7 +125,8 @@ function outside(boundary: Boundary): Side {
 }
 
 export interface Editor {
-  sync(view: View): void;
+  /** Shows a view, which can be written in if it's `writable` and the core allows it. */
+  sync(view: View, writable: boolean): void;
   focus(): void;
   destroy(): void;
 }
@@ -133,6 +134,7 @@ export interface Editor {
 export function createEditor(parent: HTMLElement, host: Host): Editor {
   const readOnly = new Compartment();
   let current: View | undefined;
+  let editable = true;
 
   const build = (state: EditorState): DecorationSet => {
     const view = current;
@@ -277,8 +279,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   });
 
   return {
-    sync(view: View) {
-      const previous = current;
+    sync(view: View, writable: boolean) {
       current = view;
       const doc = cm.state.doc.toString();
       if (doc !== view.text) {
@@ -297,9 +298,10 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           annotations: fromCore.of(true),
         });
       }
-      if (previous?.editable !== view.editable) {
+      if (editable !== (writable && view.editable)) {
+        editable = !editable;
         cm.dispatch({
-          effects: readOnly.reconfigure(EditorState.readOnly.of(!view.editable)),
+          effects: readOnly.reconfigure(EditorState.readOnly.of(!editable)),
           annotations: fromCore.of(true),
         });
       }

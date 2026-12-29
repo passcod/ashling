@@ -88,6 +88,21 @@ export function unpacked(id: string, file: string): { entry: Entry; saved: strin
   }
 }
 
+/** Something the author did, as it's passed on to those following. */
+export interface Change {
+  ops?: Op[];
+  title?: string;
+  edited?: number;
+}
+
+/** What was changed after a version in the account, counting changes as the writer does. */
+export interface Live {
+  writer: string;
+  version: string;
+  at: number;
+  changes: Change[];
+}
+
 /** Adds an empty document. Returns its identifier. */
 export async function addEmpty(library: Library): Promise<string> {
   const entry = newEntry("", "");
@@ -158,6 +173,13 @@ export class Session {
   /** Called when a version from the account replaces what was open. */
   onReplaced: () => void = () => {};
 
+  /** Whether the document is being written somewhere else, and so can't be changed here. */
+  locked = false;
+
+  /** What changed here after the first `at` changes. */
+  private recent: { at: number; changes: Change[] };
+  /** What was written somewhere else and is shown here, but isn't in the library. */
+  private followed: Live | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private current: View;
   private failing = false;
@@ -171,6 +193,7 @@ export class Session {
     private readonly release: () => void,
   ) {
     this.current = editor.view();
+    this.recent = { at: changes(entry), changes: [] };
     this.foldSoon();
   }
 
@@ -208,7 +231,8 @@ export class Session {
     this.onChange = () => {};
     this.onReplaced = () => {};
     // A document nothing was ever put in isn't worth a place in the list.
-    if (this.next === 0 && this.entry.title === "" && this.current.layers.length === 0) {
+    const empty = this.entry.title === "" && this.current.layers.length === 0;
+    if (this.next === 0 && !this.followed && empty) {
       void this.library.remove([this.entry.id]);
     }
     this.release();
@@ -232,21 +256,118 @@ export class Session {
   // spec: SYN#fetching
   /**
    * Carries on with a version from the account, unless something changed here since it was
-   * `expected`. Returns whether it did.
+   * `expected`. Returns whether it did. Also shows what was written since, if it's known.
    */
-  replace(entry: Entry, saved: string, synced: Synced, expected: number): boolean {
+  replace(
+    entry: Entry,
+    saved: string,
+    synced: Synced,
+    expected: number,
+    live: Live | undefined,
+  ): boolean {
     if (this.failing || changes(this.entry) !== expected) return false;
-    const editor = Editor.restore(saved, []);
-    this.editor.free();
-    this.editor = editor;
-    this.current = editor.view();
+    const before = this.followed;
+    this.swap(Editor.restore(saved, []));
     this.entry = entry;
+    this.recent = { at: changes(entry), changes: [] };
+    if (live) {
+      // More may have come since it was asked for.
+      const known = before?.writer === live.writer ? before.changes.slice(live.at - before.at) : [];
+      const contiguous = before !== undefined && before.at <= live.at;
+      const longer = contiguous && known.length > live.changes.length;
+      this.show({ ...live, changes: longer ? known : live.changes });
+    }
     this.next = 0;
     this.logged = 0;
     clearTimeout(this.timer);
     this.keep(this.library.receive(entry, saved, synced, expected).then(() => {}));
     this.onReplaced();
     return true;
+  }
+
+  private swap(editor: Editor): void {
+    this.editor.free();
+    this.editor = editor;
+    this.current = editor.view();
+    this.followed = undefined;
+  }
+
+  // spec: SYN#writing
+  /** Shows what was written somewhere else since the version this document is at. */
+  async follow(live: Live): Promise<void> {
+    if (this.failing) return;
+    const { followed } = this;
+    if (followed?.writer === live.writer && followed.at === live.at) {
+      this.more(live.writer, live.at, live.changes);
+      return;
+    }
+    if (followed) {
+      const stored = await this.library.load(this.entry.id);
+      // It may have been closed, replaced or followed further meanwhile.
+      if (!stored || this.followed !== followed) return;
+      this.swap(editorOf(stored));
+      this.entry = stored.entry;
+    }
+    this.show(live);
+    this.onReplaced();
+  }
+
+  /**
+   * Shows more of what is being written, given how many changes were made before it. Returns
+   * whether that follows on from what is shown.
+   */
+  more(writer: string, from: number, written: Change[]): boolean {
+    const { followed } = this;
+    if (followed?.writer !== writer) return false;
+    const end = followed.at + followed.changes.length;
+    if (from > end) return false;
+    const missing = written.slice(end - from);
+    if (missing.length === 0) return true;
+    this.show({ ...followed, changes: missing }, followed.changes);
+    this.onReplaced();
+    return true;
+  }
+
+  private show(live: Live, after: Change[] = []): void {
+    // Folding would keep what's shown as if it had been written here.
+    clearTimeout(this.timer);
+    this.followed = { ...live, changes: [...after, ...live.changes] };
+    for (const { ops, title, edited } of live.changes) {
+      if (ops) this.editor.follow(ops);
+      if (title !== undefined) this.entry = { ...this.entry, title };
+      if (edited !== undefined) this.entry = { ...this.entry, editedAt: edited };
+    }
+    this.current = this.editor.view();
+    if (this.current.editable) {
+      this.entry = { ...this.entry, opening: openingOf(this.current.text) };
+    }
+  }
+
+  /** Makes what was written somewhere else part of what is written here. */
+  private adopt(): void {
+    const { followed } = this;
+    if (!followed) return;
+    this.followed = undefined;
+    if (followed.changes.length === 0) return;
+    const ops = followed.changes.flatMap((change) => change.ops ?? []);
+    const count = changes(this.entry) + followed.changes.length;
+    this.entry = { ...this.entry, changed: count };
+    this.recent.changes.push(...followed.changes);
+    if (!this.failing) this.keep(this.library.append(this.entry, this.next, ops));
+    this.next += ops.length;
+    this.logged += ops.length;
+  }
+
+  /** What changed here after the first `at` changes, if that's still known. */
+  since(at: number): Change[] | undefined {
+    if (at < this.recent.at || at > this.changed()) return undefined;
+    return this.recent.changes.slice(at - this.recent.at);
+  }
+
+  /** Lets go of what changed here in the first `at` changes. */
+  forget(at: number): void {
+    const kept = this.since(at);
+    if (kept) this.recent = { at, changes: kept };
   }
 
   view(): View {
@@ -262,15 +383,19 @@ export class Session {
   }
 
   rename(title: string): void {
+    if (this.locked || title.trim() === this.entry.title) return;
+    this.adopt();
     // Named by the author, it's a document like any other.
     const { other: _, ...entry } = this.entry;
     this.entry = { ...entry, title: title.trim(), changed: changes(entry) + 1 };
+    this.recent.changes.push({ title: this.entry.title });
     this.keep(this.library.describe(this.entry));
     this.onChange();
   }
 
   /** Runs an action on the editor and saves what it did. Returns the refusal, if refused. */
   run(action: (editor: Editor) => Op[]): string | undefined {
+    if (this.locked) return "elsewhere";
     let ops: Op[];
     try {
       ops = action(this.editor);
@@ -279,6 +404,7 @@ export class Session {
       throw error;
     }
     if (ops.length === 0) return undefined;
+    this.adopt();
     this.current = this.editor.view();
     // A preview shows other text than the document's own.
     const opening = this.current.editable ? openingOf(this.current.text) : this.entry.opening;
@@ -288,6 +414,7 @@ export class Session {
       editedAt: Date.now(),
       changed: changes(this.entry) + 1,
     };
+    this.recent.changes.push({ ops, edited: this.entry.editedAt });
     // After a failure the log has a gap, so nothing more can go in it until it's folded.
     if (!this.failing) this.keep(this.library.append(this.entry, this.next, ops));
     this.next += ops.length;
@@ -321,12 +448,13 @@ export class Session {
   }
 
   private foldSoon(): void {
-    if (this.failing) return;
+    if (this.failing || this.followed) return;
     clearTimeout(this.timer);
     if (this.logged >= FOLD_AFTER) this.timer = setTimeout(() => this.fold(), PAUSE);
   }
 
   private fold(): void {
+    this.adopt();
     let state: string;
     try {
       state = this.editor.save();

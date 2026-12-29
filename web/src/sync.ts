@@ -1,6 +1,7 @@
 import { changes, unsynced, whileClosed, type Entry, type Library } from "./library.js";
 import { REMOVED, packed, unpacked, type Session } from "./session.js";
 import { standing, type Standing } from "./account.js";
+import { Writing } from "./writing.js";
 
 const DOCUMENTS = "../api/documents";
 /** Remembers which account this browser is signed in to while the server can't be asked. */
@@ -19,20 +20,20 @@ interface Theirs {
   version: string;
 }
 
-class SignedOut extends Error {}
+export class SignedOut extends Error {}
 
 async function compress(text: string): Promise<Blob> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Response(stream).blob();
 }
 
-async function call(path: string, init: RequestInit = {}): Promise<Response> {
+export async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const response = await fetch(DOCUMENTS + path, init);
   if (response.status === 401) throw new SignedOut();
   return response;
 }
 
-async function failure(response: Response): Promise<Error> {
+export async function failure(response: Response): Promise<Error> {
   return new Error((await response.text()) || `The server answered with ${response.status}.`);
 }
 
@@ -40,6 +41,8 @@ async function failure(response: Response): Promise<Error> {
 export class Sync {
   /** The document open in this tab. */
   session: Session | undefined;
+  /** Who is writing in it. */
+  readonly writing: Writing;
   /** Called when the open document was deleted on another device. */
   onGone: () => void = () => {};
 
@@ -57,9 +60,11 @@ export class Sync {
   private work: Promise<void> = Promise.resolve();
 
   constructor(private readonly library: Library) {
+    this.writing = new Writing(library, this);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         this.push();
+        this.writing.leave();
         this.disconnect();
       } else {
         this.connect();
@@ -109,10 +114,11 @@ export class Sync {
   private connect(): void {
     if (!this.account || this.source || document.hidden) return;
     clearTimeout(this.retry);
-    const source = new EventSource(`${DOCUMENTS}/changes`);
+    const source = new EventSource(`${DOCUMENTS}/changes?tab=${this.writing.tab}`);
     this.source = source;
     // Once it's listening, so that nothing changes unnoticed between the list and then.
     source.addEventListener("ready", () => this.queue(() => this.all()));
+    this.writing.listen(source);
     source.addEventListener("message", ({ data }: MessageEvent<string>) => {
       const { id, version } = JSON.parse(data) as { id: string; version: string };
       this.queue(async () => {
@@ -121,6 +127,7 @@ export class Sync {
       });
     });
     source.addEventListener("error", () => {
+      this.writing.lost();
       // Otherwise the browser is already trying again.
       if (source.readyState !== EventSource.CLOSED || this.source !== source) return;
       this.source = undefined;
@@ -134,6 +141,7 @@ export class Sync {
     clearTimeout(this.retry);
     this.source?.close();
     this.source = undefined;
+    this.writing.free();
   }
 
   private later(): void {
@@ -144,7 +152,8 @@ export class Sync {
     }, RETRY);
   }
 
-  private queue(task: () => Promise<void>): void {
+  /** Runs a task after everything that is to be done already. */
+  queue(task: () => Promise<void>): void {
     this.work = this.work.then(async () => {
       try {
         if (this.account) await task();
@@ -222,7 +231,8 @@ export class Sync {
     if (trouble) throw trouble;
   }
 
-  private one(id: string): Promise<void> {
+  /** Uploads or fetches a document, whichever it needs. */
+  one(id: string): Promise<void> {
     // Another tab may be at it too.
     return navigator.locks.request(`${ACCOUNT}:${id}`, () => this.settle(id));
   }
@@ -236,6 +246,7 @@ export class Sync {
     const version = this.theirs.get(id);
     const changed = entry ? unsynced(entry, synced) : synced !== undefined && !synced.removed;
     if (version === undefined || version === synced?.version) {
+      if (this.writing.waits(id)) return;
       if (changed || (entry && version === undefined)) await this.upload(id, version);
       return;
     }
@@ -307,7 +318,11 @@ export class Sync {
     if (empty && stored.entry.title === "" && replaces === undefined) return;
     const response = await call(`/${id}`, {
       method: "PUT",
-      headers: replaces === undefined ? { "if-none-match": "*" } : { "if-match": replaces },
+      headers: {
+        ...(replaces === undefined ? { "if-none-match": "*" } : { "if-match": replaces }),
+        "x-ashling-tab": this.writing.tab,
+        "x-ashling-at": String(changes(stored?.entry)),
+      },
       body: await compress(stored ? packed(stored) : REMOVED),
     });
     this.paid.set(id, Math.max(this.paid.get(id) ?? 0, Date.now()) + SPACING);
@@ -321,6 +336,7 @@ export class Sync {
     const known = { account: this.account!, version, at: changes(stored?.entry) };
     await this.library.setSynced(id, stored ? known : { ...known, removed: true });
     this.library.announce();
+    this.writing.uploaded(id, known.at);
   }
 
   // spec: SYN#fetching
@@ -332,7 +348,11 @@ export class Sync {
     const entry: Entry = { ...read.entry, changed: at };
     const known = { account: this.account!, version: theirs.version, at };
     if (this.session?.id() === id) {
-      if (!this.session.replace(entry, read.saved, known, changes(before))) return;
+      const live = await this.writing.live(id);
+      const since = live?.version === theirs.version ? live : undefined;
+      if (this.session?.id() !== id) return this.receive(id, theirs);
+      if (!this.session.replace(entry, read.saved, known, changes(before), since)) return;
+      this.writing.replaced();
       if (entry.deletedAt !== undefined) this.onGone();
     } else {
       const expected = before && changes(before);
