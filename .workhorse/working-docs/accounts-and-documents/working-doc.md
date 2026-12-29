@@ -57,7 +57,7 @@ Already settled, by the author or by the [design notes](../../../docs/design-not
 ### Hosting
 
 - In Singapore, the closest region to New Zealand outside the US that Fly.io is keeping: it closes Sydney by the end of March 2027.
-- Fly.io, in the author's existing organisation, on its legacy plan: up to three shared-cpu-1x 256 MB machines within the free allowance. One machine is enough, stopping when idle.
+- Fly.io, in the author's existing organisation, on its legacy plan: up to three shared-cpu-1x 256 MB machines within the free allowance. One machine is enough, stopping when idle. A scheduled GitHub workflow wakes it each day for its upkeep.
 - At `ashling.passcod.nz`. The server serves the editor as well, so there is one origin. GitHub Pages, where it was published before, is retired.
 - GitHub Actions deploys main, with a deploy token limited to the one app, held as a secret in a GitHub environment that only main can use.
 - The server is Rust, on an async stack that holds long-lived streaming connections well, since voice will be relayed through it to keep provider keys out of the browser.
@@ -71,6 +71,8 @@ No database. Tigris object storage, which has 5 GB, 10,000 writes and 100,000 re
 | `invites/<hash of the code>` | when it was made, and the account that redeemed it |
 | `accounts/<account>` | the account's passkeys and settings |
 | `documents/<account>/<document>` | a snapshot of the document |
+| `backups/<account>/<document>/<day>` | the document as it was that day |
+| `upkeep` | what the last daily upkeep found |
 
 - An object per invite, rather than one file of them, means redeeming one can't clobber another. Codes are long and random, so a plain hash is enough. A command on the server binary, run through Fly's console, makes a code, stores its hash and prints it.
 - A passkey carries the account identifier it was created with and hands it back on signing in, so there is no need for an index from passkey to account.
@@ -108,7 +110,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts. Built and [specified](../../specs/server/accounts.md). Done.
 6. Uploading, fetching and conflicts, as [specified](../../specs/document/syncing.md). Done.
 7. One device writing at a time: following along as it's written, and taking over, as [specified](../../specs/document/syncing.md#writing). Done.
-8. Daily backups, and removing deleted documents after 30 days even if no device opens the editor.
+8. Daily backups, and removing deleted documents after 30 days even if no device opens the editor, as [specified](../../specs/server/upkeep.md). Done.
 
 ## Open questions
 
