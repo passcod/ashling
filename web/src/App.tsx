@@ -106,8 +106,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     sync: props.sync.recordings,
     editor: () => editor,
     want: (wanted) => (props.session.wanted = wanted),
-    insert(at, transcript) {
-      const refusal = props.session.run((core) => core.dictate(at, transcript, Date.now()));
+    insert(at, transcript, marks) {
+      const refusal = props.session.run((core) => core.dictate(at, transcript, marks, Date.now()));
       if (refusal) return REFUSALS[refusal] ?? refusal;
       editor?.inserting(at);
       refresh();

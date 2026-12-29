@@ -1,4 +1,5 @@
 import { finished, request } from "./database.js";
+import type { Aside } from "./pkg/ashling_wasm.js";
 
 const DATABASE = "ashling-recordings";
 const RECORDINGS = "recordings";
@@ -20,6 +21,8 @@ export interface About {
   document?: string;
   /** What was heard in it, once transcribed. */
   transcript?: string;
+  /** What in it isn't meant for the text, once that has been asked. */
+  marks?: Aside[];
   /** Whether its transcript was put in the document. */
   placed?: boolean;
 }

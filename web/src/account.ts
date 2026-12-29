@@ -1,3 +1,4 @@
+import type { Aside } from "./pkg/ashling_wasm.js";
 export interface Passkey {
   id: string;
   /** Empty when the author hasn't given it one. */
@@ -128,4 +129,13 @@ export async function transcribe(recording: Blob, names: string): Promise<string
   const { text } = (await response.json()) as { text: string };
   if (text.trim() === "") throw new Error("No words were heard in that recording.");
   return text;
+}
+
+// spec: DIC#what-isnt-the-text
+/** Finds what in a transcript isn't meant for the text, or returns nothing if that isn't offered. */
+export async function findAsides(transcript: string): Promise<Aside[] | undefined> {
+  const response = await send("POST", "asides", { transcript });
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error((await response.text()) || "Try again later.");
+  return ((await response.json()) as { marks: Aside[] }).marks;
 }
