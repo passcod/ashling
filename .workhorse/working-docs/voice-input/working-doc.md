@@ -31,6 +31,37 @@ Live sessions can be resumed within 10 minutes of a dropped connection, and voca
 ElevenLabs keeps what it is sent by default, and only enterprise customers can turn that off.
 A transcript can be deleted through its API, which doesn't say what happens to the audio.
 
+### The author's recording
+
+Twelve minutes at an ordinary microphone: a scene of 890 words read out, with 640 more words of asides, corrections and instructions added while reading, as when writing.
+The recording and its text aren't kept in this repository.
+
+- With names as hints, Scribe v3 differed from the written text in about ten places, besides spelling and numerals: around 1%. For four or five of those a second model heard the word that was written, or heard something different again, so they are probably mishearings. The rest may be how it was read out.
+- Without hints, two place and person names were wrong, one of them every time. With hints every name was right, including the one the author spelt out letter by letter.
+- The probabilities did not find the mistakes: "fine" for "foreign" had 0.95, and "it" for "he'd" had 1.00. Of 21 words under 0.8, most were right.
+- Comparing two recognisers did find some: Scribe v2 made more mistakes overall, but had "foreign", "he'd" and "instant" right where v3 didn't. Where they disagree is worth showing to the author.
+- Spelling is American ("recognize", "center"). Giving the New Zealand spellings as hints made no difference, so this needs a step of ours, from a word list and without AI.
+- Numbers are written as numerals ("50") unless asked for as words, which worked.
+- There were 43 "um" and "uh", 11 words said twice in a row, and 31 pauses of a second and a half or more. The longest was 4.6 seconds. Many of the pauses fell in the middle of a sentence, so a pause can't end anything.
+- Its option for leaving out fillers again changed the author's words: a question in dialogue became a statement, a "No, no" lost a "no", and an "its" became "his".
+- Twelve minutes were transcribed in 5 to 8 seconds, for about 5 US cents.
+
+### Kinds of speech that aren't the text
+
+Prose and commentary aren't enough. The recording had:
+
+| Kind | For example | What should become of it |
+| --- | --- | --- |
+| Stumble | "um", a word started again | Left out |
+| Retake | The same phrase said again | Only one kept |
+| Correction | "cleaned. Or clean" | The later wording kept |
+| Spelling | A name, then its letters | Left out, and the name added to the vocabulary |
+| Instruction | "let's parenthesise that clause", "we'll trail off here, ellipsis" | Left out, and carried out on nearby text |
+| Marker | "back to dialogue", "this is" and a character's name | Left out, and may settle what follows |
+| Note | Thoughts about the story, from one sentence to two minutes | Kept, apart from the text |
+
+Notes hold most of the fillers, where they matter least.
+
 ### Recognition: others
 
 From each company's own documentation and price list; none tried.
@@ -69,7 +100,9 @@ The rules alone would handle most fillers, which also gives a mode with no AI af
 
 ## Open questions
 
-- [ ] **Q1. The author's recording.** How do the options do on a real reading at an ordinary microphone?
+- [x] **Q1. The author's recording.** How do the options do on a real reading at an ordinary microphone? Scribe v3 does well enough to build on, see [above](#the-authors-recording). A better microphone and the other providers are still to be compared.
 - [ ] **Q2. Which other providers to try.** Each needs its own account and key. AssemblyAI and Speechmatics look the most different from ElevenLabs in ways that matter here.
 - [ ] **Q3. Retention.** Is it acceptable that ElevenLabs keeps recordings and transcripts? [privacy.md](../../../privacy.md) has to name every company that receives audio or text before the app sends it any.
 - [ ] **Q4. Decision models for other people.** May the server use one person's Copilot for everyone's documents, or would each author connect their own?
+- [ ] **Q5. Instructions.** Should spoken instructions be carried out, or only marked for the author to act on? Carrying them out changes text the author has already said.
+- [ ] **Q6. Notes.** Where do spoken notes go: a classification layer over text that stays in place, or somewhere beside the text?
