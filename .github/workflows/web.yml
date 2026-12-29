@@ -64,11 +64,11 @@ jobs:
           path: web/dist
           retention-days: 7
 
-  # Waits for the app to exist: the repository variable FLY_APP holds its name, and the environment
-  # `production`, which only main can use, holds a deploy token for it as the secret FLY_API_TOKEN.
+  # The environment `production`, which only main can use, holds a deploy token for the app as the
+  # secret FLY_API_TOKEN. The variable FLY_APP holds the app's name.
   server:
     name: Deploy the server
-    if: github.ref == 'refs/heads/main' && vars.FLY_APP != ''
+    if: github.ref == 'refs/heads/main'
     needs: web
     # The same system as the Dockerfile's base, so that the server runs there.
     runs-on: ubuntu-24.04
@@ -98,7 +98,7 @@ jobs:
         run: just image-files
       - uses: superfly/flyctl-actions/setup-flyctl@1.6
       - name: Deploy
-        run: flyctl deploy --app "$FLY_APP" --local-only --ha=false
+        run: flyctl deploy --app "${FLY_APP:?the variable FLY_APP is not set}" --local-only --ha=false
         env:
           FLY_APP: ${{ vars.FLY_APP }}
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

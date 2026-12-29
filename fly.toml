@@ -1,4 +1,4 @@
-# The app's name is given when deploying, from the repository's FLY_APP variable.
+# The app's name is given when deploying, from the FLY_APP variable on GitHub.
 primary_region = "syd"
 
 [http_service]
