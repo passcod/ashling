@@ -37,6 +37,20 @@ The author MUST be able to select a range and declare a classification area ther
 > [!NOTE]
 > Transformation areas have no separate way to be declared: typing over a selection makes a replacement, and deleting it makes a removal.
 
+## Copying and pasting
+
+Text the author selects and copies or cuts MUST take with it what the floating classification layers cover of it, whether or not their markings are shown.
+Where it is pasted, in the same document or another, the same parts of it MUST be classified as they were.
+Where it replaces text, the classifications of what it replaces MUST NOT spread to it.
+Pasted strictly inside a floating classification area, it MUST also become part of that area.
+Outside the editor, it MUST paste as plain text.
+
+In the document it came from, each part MUST be classified in the layer that classified it.
+Elsewhere, or where that layer isn't in the active branch, it MUST be classified in a floating classification layer with the same label, and where there is none the editor MUST start one.
+Where text can't be classified as it is pasted, it MUST NOT be pasted either.
+
+[Hidden text](../layers/states.md#hiding-classified-text) within a selection MUST be copied with the rest.
+
 ## Cursor at a floating boundary
 
 Where a boundary of a floating classification area falls at the cursor and that layer's markings and text are shown, the author MUST be able to place the cursor on either side of the boundary.
@@ -48,3 +62,4 @@ Text inserted next to [hidden text](../layers/states.md#hiding-classified-text) 
 The editor MUST keep the individual edits made in the active layer as that layer's edit history.
 Undo and redo MUST act on the active layer's edit history only, and MUST NOT act on a layer the editor finished.
 Undoing every edit in the active layer MUST leave it without areas.
+Undoing an edit MUST bring back the floating classification areas that it removed or shortened, whatever else has been classified since, and MUST NOT take away what has.
