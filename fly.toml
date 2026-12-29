@@ -1,5 +1,5 @@
 # The app's name is given when deploying, from the FLY_APP variable on GitHub.
-primary_region = "syd"
+primary_region = "sin"
 
 [http_service]
 internal_port = 8080
