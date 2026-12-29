@@ -13,7 +13,7 @@ Applies to what the server gives a browser before anyone signs in, and to what i
 | `/` | the home page |
 | `/privacy` | the privacy policy |
 | `/write/` | the editor |
-| under `/api/` | what the editor and server say to each other about [accounts](accounts.md), whose form is not a commitment |
+| under `/api/` | what the editor and server say to each other about [accounts](accounts.md) and [documents](../document/syncing.md), whose form is not a commitment |
 | `/healthz` | an answer of status 200 with no content, for as long as the server can answer requests |
 
 `/write` MUST redirect to `/write/`.
