@@ -3,7 +3,7 @@
 //! Offsets cross the boundary in UTF-16 code units, as the browser counts them; the core counts
 //! characters.
 
-use ashling_core::{Aside, Document, Kind, LayerId, Op, Refusal, Side, View};
+use ashling_core::{Aside, Document, Kind, LayerId, Op, Refusal, Side, Span, View};
 use serde::{Serialize, de::DeserializeOwned};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -38,6 +38,10 @@ fn opt<T: Tsify<JsType: Clone> + DeserializeOwned>(
 	value: Option<Ts<T>>,
 ) -> Result<Option<T>, JsValue> {
 	value.as_ref().map(from_js).transpose()
+}
+
+fn ids(layers: &[Ts<LayerId>]) -> Result<Vec<LayerId>, JsValue> {
+	layers.iter().map(from_js).collect()
 }
 
 fn ops(result: Result<Vec<Op>, Refusal>) -> Result<Ops, JsValue> {
@@ -87,6 +91,21 @@ impl Editor {
 
 	pub fn export(&self) -> Result<String, JsValue> {
 		self.doc.export().map_err(refused)
+	}
+
+	#[wasm_bindgen(js_name = exportWithout)]
+	pub fn export_without(&self, layers: Vec<Ts<LayerId>>) -> Result<String, JsValue> {
+		self.doc.export_without(&ids(&layers)?).map_err(refused)
+	}
+
+	/// What to hide of the last view to hide what these classification layers cover.
+	pub fn covered(&self, layers: Vec<Ts<LayerId>>) -> Result<Vec<Ts<Span>>, JsValue> {
+		let units = |Span { from, to }| Span {
+			from: self.units[from],
+			to: self.units[to],
+		};
+		let covered = self.doc.covered(&ids(&layers)?);
+		covered.into_iter().map(|s| to_js(&units(s))).collect()
 	}
 }
 

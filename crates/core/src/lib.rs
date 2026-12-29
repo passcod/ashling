@@ -9,7 +9,7 @@ pub use crate::{
 	layer::{Kind, LayerId, RevertRecord},
 	op::{IDLE, Op},
 	saved::Unreadable,
-	view::{AreaView, Boundary, Hidden, LayerView, Mark, View},
+	view::{AreaView, Boundary, Hidden, LayerView, Mark, Span, View},
 };
 
 mod atoms;

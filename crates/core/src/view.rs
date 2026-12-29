@@ -26,6 +26,14 @@ pub struct View {
 	pub can_redo: bool,
 }
 
+/// A range of the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Span {
+	pub from: usize,
+	pub to: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -256,6 +264,104 @@ impl Document {
 			Err(Refusal::PartlyComputable)
 		}
 	}
+
+	/// The same without the text that classification layers cover.
+	// spec: DOC#export
+	pub fn export_without(&self, layers: &[LayerId]) -> Result<String, Refusal> {
+		let chars: Vec<char> = self.export()?.chars().collect();
+		let mut kept = String::new();
+		let mut next = 0;
+		for span in self.covered(layers) {
+			kept.extend(&chars[next..span.from]);
+			next = span.to;
+		}
+		kept.extend(&chars[next..]);
+		Ok(kept)
+	}
+
+	/// What to hide of the text to hide what classification layers cover, in order and apart:
+	/// with it goes the space or empty line that would be left over.
+	// spec: LST#hiding-classified-text
+	pub fn covered(&self, layers: &[LayerId]) -> Vec<Span> {
+		let ctx = self.ctx(false);
+		let view = self.view();
+		let chars: Vec<char> = view.text.chars().collect();
+		let shown = ctx.visible_indices();
+		let mut covered = vec![false; chars.len()];
+		for (i, layer) in ctx.layers.iter().enumerate() {
+			if !layers.contains(&layer.id) {
+				continue;
+			}
+			let mut cover = |atoms: &[AtomId]| {
+				for &a in atoms {
+					if let Ok(at) = shown.binary_search(&self.atoms.index(a)) {
+						// Nothing is hidden while the text and the atoms differ.
+						if view.hidden.is_empty() {
+							covered[at] = true;
+						}
+					}
+				}
+			};
+			match &layer.content {
+				Content::Transformation { .. } => {}
+				Content::Fixed { .. } => ctx.areas(i).iter().for_each(|a| cover(&a.input)),
+				Content::Floating { .. } => {
+					ctx.floating_areas(i)
+						.iter()
+						.for_each(|(_, atoms)| cover(atoms));
+				}
+			}
+		}
+
+		let blank = |i: usize| chars[i].is_whitespace() && chars[i] != '\n';
+		let mut spans: Vec<Span> = Vec::new();
+		let mut i = 0;
+		while i < chars.len() {
+			if !covered[i] {
+				i += 1;
+				continue;
+			}
+			let mut from = i;
+			let mut to = i;
+			// Passages with only space between them are hidden as one.
+			loop {
+				while to < chars.len() && covered[to] {
+					to += 1;
+				}
+				let mut next = to;
+				while next < chars.len() && blank(next) && !covered[next] {
+					next += 1;
+				}
+				if next < chars.len() && next > to && covered[next] {
+					to = next;
+				} else {
+					break;
+				}
+			}
+			let floor = spans.last().map_or(0, |s| s.to);
+			if from == floor || chars[from - 1].is_whitespace() {
+				while to < chars.len() && blank(to) {
+					to += 1;
+				}
+			}
+			if to == chars.len() || chars[to] == '\n' {
+				while from > floor && blank(from - 1) {
+					from -= 1;
+				}
+			}
+			if from == floor || chars[from - 1] == '\n' {
+				while to < chars.len() && chars[to] == '\n' {
+					to += 1;
+				}
+				while to == chars.len() && from > floor && chars[from - 1] == '\n' {
+					from -= 1;
+				}
+			}
+			spans.push(Span { from, to });
+			i = to;
+		}
+		spans
+	}
 }
 
 fn present_or_free(regions: &[(usize, usize)], i: usize) -> bool {
@@ -335,4 +441,55 @@ pub(crate) fn hidden_regions(ctx: &Ctx) -> Vec<(usize, usize)> {
 		}
 	}
 	merged
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	// spec: LST#hiding-classified-text
+	#[test]
+	fn hidden_text_takes_the_space_it_would_leave_with_it() {
+		for (written, left) in [
+			("One. [Two.] Three.", "One. Three."),
+			("[One.] Two.", "Two."),
+			("One. [Two.]", "One."),
+			("One. [Two.] [Three.] Four.", "One. Four."),
+			("One.\n[Two.]\nThree.", "One.\nThree."),
+			("One.\n\n[Two.]\n\nThree.", "One.\n\nThree."),
+			("One.\n\n[Two.]", "One."),
+			("One. [Two.]\nThree.", "One.\nThree."),
+			("One[, two], three", "One, three"),
+			("[One.]", ""),
+			("É [né] 𝄞.", "É 𝄞."),
+		] {
+			for floating in [true, false] {
+				let mut doc = Document::new();
+				let text: String = written.chars().filter(|c| !"[]".contains(*c)).collect();
+				doc.type_change(0, 0, &text, 0, None).expect("typed");
+				doc.start_layer(Kind::Classification, floating, None, 0)
+					.expect("started");
+				let layer = doc.view().layers[1].id;
+				let mut at = 0;
+				let mut from = 0;
+				for c in written.chars() {
+					match c {
+						'[' => from = at,
+						']' => {
+							doc.declare_area(from, at, Some(layer), None, 0)
+								.expect("declared");
+						}
+						_ => at += 1,
+					}
+				}
+				assert_eq!(
+					doc.export_without(&[layer]).as_deref(),
+					Ok(left),
+					"{written}"
+				);
+				assert_eq!(doc.export_without(&[]).as_deref(), Ok(&*text));
+				assert_eq!(doc.export().as_deref(), Ok(&*text));
+			}
+		}
+	}
 }
