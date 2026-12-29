@@ -431,6 +431,7 @@ async fn sessions_last_180_days_and_outlive_the_server() {
 	account["sessions"][0]["began"] = (began - 180 * 24 * 60 * 60 * 1000).into();
 	let aged = account.to_string().into_bytes();
 	server.store.put(&key, aged.into()).await.expect("kept");
+	let server = Server::over(server.store);
 	assert_eq!(
 		device.account(&server).await.status,
 		StatusCode::UNAUTHORIZED
@@ -573,4 +574,131 @@ async fn devices_are_told_of_changes_until_the_server_stops() {
 	let told = String::from_utf8_lossy(&told);
 	assert!(told.contains("event: ready\ndata: "), "{told}");
 	assert!(told.contains(DOCUMENT), "{told}");
+}
+
+const HERE: &str = "11111111-1111-4111-8111-111111111111";
+const THERE: &str = "22222222-2222-4222-8222-222222222222";
+
+/// What a tab is told, for as long as this is kept.
+struct Tab(Body);
+
+impl Device {
+	async fn listen(&self, server: &Server, tab: &str) -> Tab {
+		let request = Request::get(format!("/api/documents/changes?tab={tab}"))
+			.header(header::COOKIE, self.cookie.clone().expect("cookie"));
+		let request = request.body(Body::empty()).expect("request");
+		let answer = server.routes.clone().oneshot(request).await;
+		Tab(answer.expect("answer").into_body())
+	}
+
+	async fn desk(&mut self, server: &Server, path: &str, what: Value) -> Value {
+		let address = format!("/api/documents/{DOCUMENT}/{path}");
+		let answer = self.ask(server, "POST", &address, what).await;
+		assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+		answer.body
+	}
+
+	async fn live(&mut self, server: &Server) -> Value {
+		let address = format!("/api/documents/{DOCUMENT}/live");
+		self.ask(server, "GET", &address, json!({})).await.body
+	}
+}
+
+impl Tab {
+	async fn told(self, server: &Server) -> String {
+		server.accounts.close();
+		let told = self.0.collect().await.expect("an end").to_bytes();
+		String::from_utf8_lossy(&told).into_owned()
+	}
+}
+
+// spec: SYN#writing
+#[tokio::test]
+async fn one_tab_writes_at_a_time() {
+	let server = Server::new();
+	let mut device = Device::new();
+	device.create(&server, &server.code().await).await;
+	let here = device.listen(&server, HERE).await;
+	let there = device.listen(&server, THERE).await;
+
+	let claimed = device
+		.desk(&server, "writer", json!({ "tab": HERE, "how": "free" }))
+		.await;
+	assert_eq!(claimed["writer"], HERE);
+	for how in ["free", "ask"] {
+		let refused = device
+			.desk(&server, "writer", json!({ "tab": THERE, "how": how }))
+			.await;
+		assert_eq!(refused["writer"], HERE);
+	}
+
+	let released = device
+		.desk(
+			&server,
+			"writer/release",
+			json!({ "tab": HERE, "to": THERE }),
+		)
+		.await;
+	assert_eq!(released["writer"], THERE);
+	let late = device
+		.desk(&server, "writer/release", json!({ "tab": HERE }))
+		.await;
+	assert_eq!(late["writer"], THERE, "only the writer can let go");
+	let forced = device
+		.desk(&server, "writer", json!({ "tab": HERE, "how": "force" }))
+		.await;
+	assert_eq!(forced["writer"], HERE);
+
+	drop(there);
+	let gone = device
+		.desk(
+			&server,
+			"writer/release",
+			json!({ "tab": HERE, "to": THERE }),
+		)
+		.await;
+	assert_eq!(gone["writer"], Value::Null, "nobody is left to write");
+	let told = here.told(&server).await;
+	assert!(told.contains("event: asked"), "{told}");
+	assert!(told.contains("event: writer"), "{told}");
+}
+
+// spec: SYN#writing
+#[tokio::test]
+async fn what_is_written_is_passed_on_before_it_is_uploaded() {
+	let server = Server::new();
+	let mut device = Device::new();
+	device.create(&server, &server.code().await).await;
+	let there = device.listen(&server, THERE).await;
+	let base = json!({ "version": "one", "at": 3, "changes": ["d"] });
+	let claim = json!({ "tab": HERE, "how": "free", "base": base });
+	assert_eq!(device.desk(&server, "writer", claim).await["end"], 4);
+
+	let written = json!({ "tab": HERE, "from": 4, "changes": ["e", "f"] });
+	let end = device.desk(&server, "live", written).await["end"].clone();
+	assert_eq!(end, 6);
+	let gap = json!({ "tab": HERE, "from": 9, "changes": ["j"] });
+	assert_eq!(device.desk(&server, "live", gap).await["end"], 6);
+	let other = json!({ "tab": THERE, "from": 6, "changes": ["x"] });
+	device.desk(&server, "live", other).await;
+	let live = json!({ "writer": HERE, "version": "one", "at": 3, "changes": ["d", "e", "f"] });
+	assert_eq!(device.live(&server).await, live);
+
+	let request = Request::put(format!("/api/documents/{DOCUMENT}"))
+		.header(header::COOKIE, device.cookie.clone().expect("cookie"))
+		.header("if-none-match", "*")
+		.header("x-ashling-tab", HERE)
+		.header("x-ashling-at", "5")
+		.body("abcde".into())
+		.expect("request");
+	let kept = server.send(request).await.body["version"].clone();
+	let live = json!({ "writer": HERE, "version": kept, "at": 5, "changes": ["f"] });
+	assert_eq!(device.live(&server).await, live);
+
+	device
+		.put(&server, DOCUMENT, kept.as_str(), "from elsewhere")
+		.await;
+	assert_eq!(device.live(&server).await, Value::Null);
+	let told = there.told(&server).await;
+	assert!(told.contains("event: written"), "{told}");
 }

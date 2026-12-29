@@ -15,6 +15,7 @@ use tower_http::{
 pub use accounts::Accounts;
 
 mod accounts;
+mod desks;
 mod documents;
 mod records;
 

@@ -3,14 +3,15 @@
 use std::{
 	collections::HashMap,
 	convert::Infallible,
-	sync::{Arc, Mutex, MutexGuard, PoisonError},
+	str::FromStr,
+	sync::{Arc, Mutex},
 	time::Duration,
 };
 
 use axum::{
 	Json, Router,
 	body::Bytes,
-	extract::{DefaultBodyLimit, Path, State},
+	extract::{DefaultBodyLimit, Path, Query, State},
 	http::{HeaderMap, StatusCode, header},
 	response::{
 		IntoResponse, Response, Sse,
@@ -20,12 +21,15 @@ use axum::{
 };
 use axum_extra::extract::CookieJar;
 use futures_util::{Stream, StreamExt as _, stream};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use webauthn_rs::prelude::Uuid;
 
-use crate::accounts::{Accounts, Refused};
+use crate::{
+	accounts::{Accounts, Refused, locked},
+	desks::{self, Desks, News, Presence},
+};
 
 /// The most a compressed document can take.
 const LARGEST: usize = 32 * 1024 * 1024;
@@ -34,10 +38,23 @@ const KEEP_ALIVE: Duration = Duration::from_secs(25);
 /// How many changes a listener can fall behind by before it's told to start over.
 const BACKLOG: usize = 64;
 
+/// Which tab uploads a document, and how many changes had been made to it there.
+const TAB: &str = "x-ashling-tab";
+const AT: &str = "x-ashling-at";
+
 const GONE: Refused = Refused(
 	StatusCode::NOT_FOUND,
 	"That document isn't in your account.",
 );
+
+fn said<T: FromStr>(headers: &HeaderMap, name: &str) -> Option<T> {
+	headers.get(name)?.to_str().ok()?.parse().ok()
+}
+
+#[derive(Serialize)]
+struct Kept {
+	version: String,
+}
 
 #[derive(Serialize)]
 struct Listed {
@@ -51,30 +68,22 @@ struct Listed {
 #[derive(Default)]
 pub(crate) struct Shelves(Mutex<HashMap<Uuid, Arc<Shelf>>>);
 
-struct Shelf {
+pub(crate) struct Shelf {
 	versions: tokio::sync::Mutex<Option<HashMap<Uuid, String>>>,
 	/// Nothing once the server is stopping.
-	changes: Mutex<Option<broadcast::Sender<Change>>>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct Change {
-	id: Uuid,
-	version: String,
-}
-
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-	mutex.lock().unwrap_or_else(PoisonError::into_inner)
+	news: Mutex<Option<broadcast::Sender<News>>>,
+	pub(crate) desks: Mutex<Desks>,
 }
 
 impl Shelves {
-	fn of(&self, account: Uuid) -> Arc<Shelf> {
+	pub(crate) fn of(&self, account: Uuid) -> Arc<Shelf> {
 		locked(&self.0)
 			.entry(account)
 			.or_insert_with(|| {
 				Arc::new(Shelf {
 					versions: tokio::sync::Mutex::default(),
-					changes: Mutex::new(Some(broadcast::channel(BACKLOG).0)),
+					news: Mutex::new(Some(broadcast::channel(BACKLOG).0)),
+					desks: Mutex::default(),
 				})
 			})
 			.clone()
@@ -82,7 +91,7 @@ impl Shelves {
 
 	pub(crate) fn close(&self) {
 		for shelf in locked(&self.0).values() {
-			locked(&shelf.changes).take();
+			locked(&shelf.news).take();
 		}
 	}
 }
@@ -100,13 +109,18 @@ impl Shelf {
 		Ok(versions.clone().unwrap_or_default())
 	}
 
-	async fn changed(&self, change: Change) {
+	async fn kept(&self, id: Uuid, version: String, from: Option<(Uuid, u64)>) {
 		if let Some(versions) = &mut *self.versions.lock().await {
-			versions.insert(change.id, change.version.clone());
+			versions.insert(id, version.clone());
 		}
-		if let Some(changes) = &*locked(&self.changes) {
+		locked(&self.desks).kept(id, &version, from);
+		self.tell(News::Kept { id, version });
+	}
+
+	pub(crate) fn tell(&self, news: News) {
+		if let Some(all) = &*locked(&self.news) {
 			// It only fails when nobody is listening.
-			let _ = changes.send(change);
+			let _ = all.send(news);
 		}
 	}
 }
@@ -116,6 +130,7 @@ pub(crate) fn routes() -> Router<Accounts> {
 		.route("/documents", get(list))
 		.route("/documents/changes", get(listen))
 		.route("/documents/{id}", get(fetch).put(keep))
+		.merge(desks::routes())
 		.layer(DefaultBodyLimit::max(LARGEST))
 }
 
@@ -177,9 +192,15 @@ async fn keep(
 		shelf.versions.lock().await.take();
 		return Ok(StatusCode::PRECONDITION_FAILED.into_response());
 	};
-	let change = Change { id, version };
-	shelf.changed(change.clone()).await;
-	Ok(Json(change).into_response())
+	let from = said(&headers, TAB).zip(said(&headers, AT));
+	shelf.kept(id, version.clone(), from).await;
+	Ok(Json(Kept { version }).into_response())
+}
+
+#[derive(Deserialize)]
+struct Listening {
+	/// Which tab is listening.
+	tab: Option<Uuid>,
 }
 
 /// Tells the browser of each change from now on. It's for the browser to first ask for the list.
@@ -187,22 +208,29 @@ async fn keep(
 async fn listen(
 	State(accounts): State<Accounts>,
 	jar: CookieJar,
+	Query(Listening { tab }): Query<Listening>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refused> {
 	let (session, _) = accounts.signed_in(&jar).await?;
 	let shelf = accounts.0.shelves.of(session.account);
-	let changes = locked(&shelf.changes)
+	let news = locked(&shelf.news)
 		.as_ref()
 		.map(broadcast::Sender::subscribe)
 		.ok_or(Refused(
 			StatusCode::SERVICE_UNAVAILABLE,
 			"The server is stopping.",
 		))?;
-	let changes = BroadcastStream::new(changes)
+	let presence = Presence::new(shelf, tab);
+	let news = BroadcastStream::new(news)
 		// The browser starts over when this ends, and so misses nothing.
-		.take_while(|change| std::future::ready(change.is_ok()))
-		.filter_map(async |change| Event::default().json_data(change.ok()?).ok());
-	// Something to send at once, so that the browser knows it's listening. Browsers ignore
-	// events without data.
-	let ready = stream::once(async { Event::default().event("ready").data("listening") });
-	Ok(Sse::new(ready.chain(changes).map(Ok)).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)))
+		.take_while(|news| std::future::ready(news.is_ok()))
+		.filter_map(async |news| news.ok()?.event().ok());
+	// Something to send at once, so that the browser knows it's listening.
+	let ready = Event::default().event("ready").json_data(presence.ready());
+	let ready = stream::iter(ready);
+	let events = ready.chain(news).map(move |event| {
+		// Lasts as long as the browser listens.
+		let _present = &presence;
+		Ok(event)
+	});
+	Ok(Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)))
 }

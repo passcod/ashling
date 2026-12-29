@@ -2,7 +2,7 @@
 
 use std::{
 	collections::HashMap,
-	sync::{Arc, Mutex, PoisonError},
+	sync::{Arc, Mutex, MutexGuard, PoisonError},
 	time::{Duration, Instant},
 };
 
@@ -41,6 +41,10 @@ const LONGEST_NAME: usize = 100;
 /// How many times to try a change again when something else changed the account meanwhile.
 const TRIES: usize = 5;
 
+pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+	mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The accounts a server keeps.
 #[derive(Clone)]
 pub struct Accounts(pub(crate) Arc<Inner>);
@@ -51,6 +55,8 @@ pub(crate) struct Inner {
 	origin: Url,
 	ceremonies: Mutex<HashMap<String, (Instant, Ceremony)>>,
 	pub(crate) shelves: Shelves,
+	/// Accounts as last read or changed. Only this server changes them, so they stay right.
+	known: Mutex<HashMap<Uuid, Account>>,
 }
 
 /// A request to make or use a passkey that the browser has yet to answer.
@@ -120,6 +126,7 @@ impl Accounts {
 			origin,
 			ceremonies: Mutex::default(),
 			shelves: Shelves::default(),
+			known: Mutex::default(),
 		})))
 	}
 
@@ -179,11 +186,8 @@ impl Accounts {
 		}
 	}
 
-	fn ceremonies(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Instant, Ceremony)>> {
-		self.0
-			.ceremonies
-			.lock()
-			.unwrap_or_else(PoisonError::into_inner)
+	fn ceremonies(&self) -> MutexGuard<'_, HashMap<String, (Instant, Ceremony)>> {
+		locked(&self.0.ceremonies)
 	}
 
 	fn start_passkey(
@@ -218,6 +222,7 @@ impl Accounts {
 			};
 			let outcome = change(&mut read.record)?;
 			if let Some(kept) = self.0.records.replace_account(id, read).await? {
+				self.know(id, &kept.record);
 				return Ok((kept.record, outcome));
 			}
 		}
@@ -226,10 +231,21 @@ impl Accounts {
 
 	pub(crate) async fn signed_in(&self, jar: &CookieJar) -> Result<(Session, Account), Refused> {
 		let session = Session::from(jar).ok_or(SIGNED_OUT)?;
+		let known = locked(&self.0.known).get(&session.account).cloned();
+		if let Some(account) = known
+			&& session.kept(&account).is_ok()
+		{
+			return Ok((session, account));
+		}
 		let read = self.0.records.account(session.account).await?;
 		let account = read.ok_or(SIGNED_OUT)?.record;
 		session.kept(&account)?;
+		self.know(session.account, &account);
 		Ok((session, account))
+	}
+
+	fn know(&self, id: Uuid, account: &Account) {
+		locked(&self.0.known).insert(id, account.clone());
 	}
 }
 
