@@ -8,8 +8,8 @@ const PARTS = "parts";
 /** How much of a recording can be lost if the browser stops, in milliseconds. */
 const PART = 2000;
 
-export interface Recording {
-  id: string;
+/** What is known of a recording, in the account as here. */
+export interface About {
   /** The name of the file it came from, or empty if it was made here. */
   name: string;
   at: number;
@@ -22,6 +22,26 @@ export interface Recording {
   transcript?: string;
   /** Whether its transcript was put in the document. */
   placed?: boolean;
+}
+
+export interface Recording extends About {
+  id: string;
+  /** Goes up when what is known of it changes here. */
+  changed?: number;
+  /** What is in the account. */
+  synced?: { account: string; version: string; at: number };
+  /** Whether it's deleted, and stays only until the account knows. */
+  deleted?: boolean;
+}
+
+/** Whether something about it isn't in the account yet. */
+export function unsent({ changed = 0, synced }: Recording): boolean {
+  return changed !== synced?.at;
+}
+
+/** Held while a recording is being made, in whichever tab. */
+export function making(id: string): string {
+  return `${DATABASE}:${id}`;
 }
 
 function wholeOf(id: string): IDBKeyRange {
@@ -53,11 +73,37 @@ export class Recordings {
     return new Recordings(await request(req));
   }
 
+  /** The latest first. */
   async list(): Promise<Recording[]> {
-    const all: Recording[] = await request(
-      this.db.transaction(RECORDINGS).objectStore(RECORDINGS).getAll(),
-    );
-    return all.toSorted((a, b) => b.at - a.at);
+    return (await this.everything()).filter((r) => !r.deleted).toSorted((a, b) => b.at - a.at);
+  }
+
+  /** Those deleted that the account doesn't know of included. */
+  everything(): Promise<Recording[]> {
+    return request(this.db.transaction(RECORDINGS).objectStore(RECORDINGS).getAll());
+  }
+
+  /** Changes what is known of a recording. Returns it as it now is, if it's still here. */
+  async update(
+    id: string,
+    change: (recording: Recording) => Recording,
+  ): Promise<Recording | undefined> {
+    const stores = this.db.transaction(RECORDINGS, "readwrite");
+    const store = stores.objectStore(RECORDINGS);
+    const found: IDBRequest<Recording | undefined> = store.get(id);
+    let changed: Recording | undefined;
+    found.addEventListener("success", () => {
+      if (!found.result || found.result.deleted) return;
+      changed = change(found.result);
+      store.put(changed);
+    });
+    await finished(stores);
+    return changed;
+  }
+
+  /** Changes something for the account to know too. */
+  revise(id: string, revision: Partial<About>): Promise<Recording | undefined> {
+    return this.update(id, (r) => ({ ...r, ...revision, changed: (r.changed ?? 0) + 1 }));
   }
 
   /** Adds what follows on from the parts already there, and says what is now known of it. */
@@ -68,14 +114,35 @@ export class Recordings {
     return finished(stores);
   }
 
-  async sound({ id, type }: Recording): Promise<Blob> {
+  get(id: string): Promise<Recording | undefined> {
+    return request(this.db.transaction(RECORDINGS).objectStore(RECORDINGS).get(id));
+  }
+
+  addSound(id: string, sound: Blob): Promise<void> {
+    const stores = this.db.transaction(PARTS, "readwrite");
+    stores.objectStore(PARTS).put(sound, [id, 0]);
+    return finished(stores);
+  }
+
+  /** The sound, if it's here. */
+  async sound({ id, type }: Recording): Promise<Blob | undefined> {
     const parts: Blob[] = await request(
       this.db.transaction(PARTS).objectStore(PARTS).getAll(wholeOf(id)),
     );
-    return new Blob(parts, { type });
+    return parts.length > 0 ? new Blob(parts, { type }) : undefined;
   }
 
-  delete(id: string): Promise<void> {
+  /** Deletes a recording, leaving only what it takes to delete it from the account. */
+  delete({ id, at, synced }: Recording): Promise<void> {
+    const stores = this.db.transaction([RECORDINGS, PARTS], "readwrite");
+    stores
+      .objectStore(RECORDINGS)
+      .put({ id, at, name: "", type: "", deleted: true, ...(synced && { synced }) });
+    stores.objectStore(PARTS).delete(wholeOf(id));
+    return finished(stores);
+  }
+
+  forget(id: string): Promise<void> {
     const stores = this.db.transaction([RECORDINGS, PARTS], "readwrite");
     stores.objectStore(RECORDINGS).delete(id);
     stores.objectStore(PARTS).delete(wholeOf(id));
@@ -103,6 +170,8 @@ export class Recorder {
   private failing = false;
   private asked = false;
   private awake: WakeLockSentinel | undefined;
+  private release: () => void = () => {};
+  private readonly done = new Promise<void>((resolve) => (this.release = resolve));
 
   private constructor(
     private readonly recordings: Recordings,
@@ -137,6 +206,9 @@ export class Recorder {
         throw error;
       });
     const recorder = new Recorder(recordings, microphone, into, telling);
+    // spec: DIC#recordings-in-an-account
+    // So that it isn't uploaded before it's finished.
+    void navigator.locks.request(making(recorder.id), () => recorder.done);
     recorder.recorder.start(PART);
     void navigator.storage?.persist();
     document.addEventListener("visibilitychange", recorder.stayAwake);
@@ -204,6 +276,7 @@ export class Recorder {
       // oxlint-disable-next-line no-await-in-loop -- as above
       await this.saving;
     }
+    this.release();
     this.telling.ended(this.recording, this.asked);
   }
 }

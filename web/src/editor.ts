@@ -159,6 +159,11 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   let editable = true;
   const places = new Map<string, number>();
   let insertion: number | undefined;
+  /** Whether the author has put the cursor somewhere. */
+  let placed = false;
+
+  // spec: DIC#putting-a-transcript-in-the-document
+  const cursor = () => (placed ? cm.state.selection.main.to : cm.state.doc.length);
 
   const build = (state: EditorState): DecorationSet => {
     const view = current;
@@ -283,6 +288,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     }),
     dispatchTransactions(trs, target) {
       for (const tr of trs) {
+        if (tr.annotation(fromCore) === undefined && (tr.selection || tr.docChanged)) placed = true;
         if (!tr.docChanged || tr.annotation(fromCore)) {
           const before = target.state.selection.main.head;
           target.update([tr]);
@@ -321,7 +327,9 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         cm.dispatch({
           changes: { from: at, insert },
           // Ready to carry on after it, unless the author has gone elsewhere.
-          ...(main.empty && main.head === at && { selection: { anchor: at + insert.length } }),
+          ...((!placed || (main.empty && main.head === at)) && {
+            selection: { anchor: at + insert.length },
+          }),
           annotations: fromCore.of(true),
         });
       } else if (doc !== view.text) {
@@ -350,14 +358,14 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
       redraw(cm);
     },
     hold(place: string) {
-      places.set(place, cm.state.selection.main.to);
+      places.set(place, cursor());
       redraw(cm);
     },
     held: (place: string) => places.get(place),
     release(place: string) {
       if (places.delete(place)) redraw(cm);
     },
-    cursor: () => cm.state.selection.main.to,
+    cursor,
     inserting(at: number) {
       insertion = at;
     },

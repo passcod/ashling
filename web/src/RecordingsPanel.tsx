@@ -1,7 +1,7 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
-import type { Recording } from "./recordings.js";
+import { type Recording, unsent } from "./recordings.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -58,8 +58,12 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
 }
 
 // spec: DIC#recordings
-export function RecordingsSection(props: { dictation: Dictation; blocked: boolean }) {
-  const { kept, names, expect, attempt, write, add, transcribing } = props.dictation;
+export function RecordingsSection(props: {
+  dictation: Dictation;
+  blocked: boolean;
+  signedIn: boolean;
+}) {
+  const { kept, names, expect, attempt, write, add, sound, transcribing } = props.dictation;
   const [playing, setPlaying] = createSignal<{ id: string; address: string }>();
   let picker: HTMLInputElement | undefined;
   let address: string | undefined;
@@ -75,25 +79,25 @@ export function RecordingsSection(props: { dictation: Dictation; blocked: boolea
   });
 
   const play = (recording: Recording) =>
-    attempt(async (recordings) => {
-      const sound = await recordings.sound(recording);
+    attempt(async () => {
+      const heard = await sound(recording);
       silence();
-      address = URL.createObjectURL(sound);
+      address = URL.createObjectURL(heard);
       setPlaying({ id: recording.id, address });
     });
 
   const save = (recording: Recording) =>
-    attempt(async (recordings) => {
+    attempt(async () => {
       const name =
         recording.name || fileName(`Recording ${called(recording)}`, extension(recording.type));
-      download(name, recording.type, await recordings.sound(recording));
+      download(name, recording.type, await sound(recording));
     });
 
   const remove = (recording: Recording) => {
     if (!confirm("Delete this recording? It can't be brought back.")) return;
     void attempt(async (recordings) => {
       if (playing()?.id === recording.id) silence();
-      await recordings.delete(recording.id);
+      await recordings.delete(recording);
     });
   };
 
@@ -117,6 +121,8 @@ export function RecordingsSection(props: { dictation: Dictation; blocked: boolea
                   {[
                     recording().length === undefined ? "" : lasting(recording().length ?? 0),
                     recording().placed ? "in the text" : "",
+                    // spec: DIC#recordings-in-an-account
+                    props.signedIn && unsent(recording()) ? "not uploaded yet" : "",
                   ]
                     .filter(Boolean)
                     .join(", ")}
@@ -170,8 +176,10 @@ export function RecordingsSection(props: { dictation: Dictation; blocked: boolea
         />
       </details>
       <p class="hint">
-        Recordings stay in this browser. Transcribing one sends it to ElevenLabs.{" "}
-        <a href="/privacy">Privacy</a>
+        {props.signedIn
+          ? "Recordings are kept in your account."
+          : "Recordings stay in this browser until you sign in."}{" "}
+        Transcribing one sends it to ElevenLabs. <a href="/privacy">Privacy</a>
       </p>
     </section>
   );

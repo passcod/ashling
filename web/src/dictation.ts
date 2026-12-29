@@ -3,6 +3,7 @@ import { transcribe } from "./account.js";
 import { NARROW } from "./narrow.js";
 import type { Editor } from "./editor.js";
 import type { Library } from "./library.js";
+import type { RecordingSync } from "./recording-sync.js";
 import { Recorder, type Recording, Recordings } from "./recordings.js";
 
 /** Where the names to expect are kept in this browser. */
@@ -13,6 +14,7 @@ const NOT_KEPT_IN = "The transcript is ready, but couldn't be put in. It's with 
 export interface Page {
   document: string;
   library: Library;
+  sync: RecordingSync;
   editor: () => Editor | undefined;
   /** Puts a transcript in the text. Returns why, if it can't be. */
   insert: (at: number, transcript: string) => string | undefined;
@@ -64,6 +66,7 @@ export function createDictation(page: Page) {
       say(error);
     }
     await refresh().catch(say);
+    page.sync.soon();
   };
 
   // spec: DIC#recording
@@ -73,12 +76,15 @@ export function createDictation(page: Page) {
 
   onSettled(() => {
     refresh().catch(say);
+    page.sync.onChange = () => void refresh().catch(say);
+    page.sync.soon();
     const ticking = setInterval(() => {
       if (current) setTime(Date.now() - current.startedAt);
     }, 250);
     addEventListener("beforeunload", warn);
     return () => {
       left = true;
+      page.sync.onChange = () => {};
       clearInterval(ticking);
       removeEventListener("beforeunload", warn);
       current?.stop();
@@ -86,15 +92,15 @@ export function createDictation(page: Page) {
   });
 
   // spec: DIC#putting-a-transcript-in-the-document
-  /** Returns the recording as it now is. */
-  const place = (recording: Recording, transcript: string): Recording => {
-    if (left) return recording;
+  /** Returns whether it was. */
+  const place = (recording: Recording, transcript: string): boolean => {
+    if (left) return false;
     const editor = page.editor();
     const at = editor?.held(recording.id) ?? editor?.cursor() ?? 0;
     const refusal = page.insert(at, transcript);
-    if (refusal === undefined) return { ...recording, document: page.document, placed: true };
+    if (refusal === undefined) return true;
     setMessage(`${NOT_KEPT_IN} ${refusal}`);
-    return recording;
+    return false;
   };
 
   // spec: DIC#transcription
@@ -109,15 +115,18 @@ export function createDictation(page: Page) {
       try {
         const recordings = await Recordings.all();
         const transcript =
-          recording.transcript ?? (await transcribe(await recordings.sound(recording), names()));
+          recording.transcript ?? (await transcribe(await page.sync.sound(recording), names()));
         // Kept before anything else can go wrong.
-        const transcribed = { ...recording, transcript };
-        await recordings.keep(transcribed, 0, []);
-        const placed = place(transcribed, transcript);
-        if (placed !== transcribed) await recordings.keep(placed, 0, []);
+        if (recording.transcript === undefined) {
+          await recordings.revise(recording.id, { transcript });
+        }
+        if (place(recording, transcript)) {
+          await recordings.revise(recording.id, { document: page.document, placed: true });
+        }
       } catch (error) {
         say(error);
       }
+      page.sync.soon();
       if (left) return;
       page.editor()?.release(recording.id);
       setTranscribing((ids) => ids.filter((id) => id !== recording.id));
@@ -134,6 +143,7 @@ export function createDictation(page: Page) {
           setTrouble(reason && `The recording isn't being saved. Trying again. (${reason})`),
         ended: (recording, asked) => {
           current = undefined;
+          page.sync.soon();
           if (left) return;
           setRecorder(undefined);
           setTrouble(undefined);
@@ -199,5 +209,6 @@ export function createDictation(page: Page) {
     stop,
     write,
     add,
+    sound: (recording: Recording) => page.sync.sound(recording),
   };
 }

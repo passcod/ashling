@@ -1,6 +1,7 @@
 import { changes, unsynced, whileClosed, type Entry, type Library } from "./library.js";
 import { REMOVED, packed, unpacked, type Session } from "./session.js";
 import { standing, type Standing } from "./account.js";
+import { RecordingSync } from "./recording-sync.js";
 import { Writing } from "./writing.js";
 
 const DOCUMENTS = "../api/documents";
@@ -43,6 +44,7 @@ export class Sync {
   session: Session | undefined;
   /** Who is writing in it. */
   readonly writing: Writing;
+  readonly recordings = new RecordingSync(() => this.account);
   /** Called when the open document was deleted on another device. */
   onGone: () => void = () => {};
 
@@ -71,6 +73,7 @@ export class Sync {
       }
     });
     addEventListener("online", () => {
+      this.recordings.soon();
       if (this.source) this.queue(() => this.all());
       else this.connect();
     });
@@ -117,7 +120,10 @@ export class Sync {
     const source = new EventSource(`${DOCUMENTS}/changes?tab=${this.writing.tab}`);
     this.source = source;
     // Once it's listening, so that nothing changes unnoticed between the list and then.
-    source.addEventListener("ready", () => this.queue(() => this.all()));
+    source.addEventListener("ready", () => {
+      this.queue(() => this.all());
+      this.recordings.soon();
+    });
     this.writing.listen(source);
     source.addEventListener("message", ({ data }: MessageEvent<string>) => {
       const { id, version } = JSON.parse(data) as { id: string; version: string };

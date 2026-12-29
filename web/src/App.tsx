@@ -103,6 +103,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
   const dictation = createDictation({
     document: props.session.id(),
     library: props.library,
+    sync: props.sync.recordings,
     editor: () => editor,
     want: (wanted) => (props.session.wanted = wanted),
     insert(at, transcript) {
@@ -465,7 +466,11 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
               </For>
             </ol>
           </section>
-          <RecordingsSection dictation={dictation} blocked={preview() || locked()} />
+          <RecordingsSection
+            dictation={dictation}
+            blocked={preview() || locked()}
+            signedIn={props.sync.signedIn() !== undefined}
+          />
           <section>
             <h2>Document</h2>
             <div class="files">
