@@ -13,6 +13,9 @@ const GRACE = 5000;
 /** The most to pass on at once, in characters. Beyond that, uploading the document is better. */
 const MOST = 1_000_000;
 
+/** Where a tab keeps which one it is while it reloads. */
+const TAB = "ashling-tab";
+
 /** What the server says after being asked something about who is writing. */
 interface Desked {
   writer: string | null;
@@ -31,7 +34,7 @@ interface Uploads {
 // spec: SYN#writing
 /** Sees to it that a document is written in one place at a time, and that others follow. */
 export class Writing {
-  readonly tab: string = crypto.randomUUID();
+  readonly tab: string = sessionStorage.getItem(TAB) ?? crypto.randomUUID();
   /** Called when the open document can no longer be changed here, or can again. */
   onLocked: (locked: boolean) => void = () => {};
 
@@ -50,7 +53,14 @@ export class Writing {
   constructor(
     private readonly library: Library,
     private readonly uploads: Uploads,
-  ) {}
+  ) {
+    // Kept only between pages, as duplicating a tab copies what it keeps.
+    sessionStorage.removeItem(TAB);
+    addEventListener("pagehide", () => sessionStorage.setItem(TAB, this.tab));
+    addEventListener("pageshow", ({ persisted }) => {
+      if (persisted) sessionStorage.removeItem(TAB);
+    });
+  }
 
   listen(source: EventSource): void {
     const on = <T>(event: string, action: (news: T) => void) =>
@@ -62,7 +72,12 @@ export class Writing {
       const id = this.uploads.session?.id();
       const mine = id !== undefined && this.writers.get(id) === this.tab;
       this.writers.clear();
-      for (const [document, writer] of Object.entries(writers)) this.writers.set(document, writer);
+      for (const [document, writer] of Object.entries(writers)) {
+        if (writer === this.tab && !(mine && document === id)) {
+          // From before this page was loaded.
+          this.queue(() => this.release(document));
+        } else this.writers.set(document, writer);
+      }
       this.sent = undefined;
       // The server forgets everything when it restarts.
       if (mine && !this.writers.has(id)) {
