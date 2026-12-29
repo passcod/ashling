@@ -115,6 +115,19 @@ class BoundaryWidget extends WidgetType {
   }
 }
 
+/** Shows where a transcript will go. */
+class PlaceWidget extends WidgetType {
+  override eq(): boolean {
+    return true;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "place";
+    el.title = "What you're recording goes here";
+    return el;
+  }
+}
+
 function boundariesAt(view: View | undefined, pos: number): Boundary[] {
   return view?.boundaries.filter((b) => b.at === pos) ?? [];
 }
@@ -127,6 +140,15 @@ function outside(boundary: Boundary): Side {
 export interface Editor {
   /** Shows a view, which can be written in if it's `writable` and the core allows it. */
   sync(view: View, writable: boolean): void;
+  /** Marks where the cursor is, to put something there later. */
+  hold(place: string): void;
+  /** Where that place now is, if it was marked. */
+  held(place: string): number | undefined;
+  release(place: string): void;
+  /** Where the cursor is. */
+  cursor(): number;
+  /** Says that the view to show next has text put in at `at`, and is otherwise the same. */
+  inserting(at: number): void;
   focus(): void;
   destroy(): void;
 }
@@ -135,6 +157,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   const readOnly = new Compartment();
   let current: View | undefined;
   let editable = true;
+  const places = new Map<string, number>();
+  let insertion: number | undefined;
 
   const build = (state: EditorState): DecorationSet => {
     const view = current;
@@ -168,6 +192,10 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           side: side === "before" ? 1 : -1,
         }).range(b.at),
       );
+    }
+    // spec: DIC#putting-a-transcript-in-the-document
+    for (const place of new Set(places.values())) {
+      ranges.push(Decoration.widget({ widget: new PlaceWidget(), side: 1 }).range(place));
     }
     return Decoration.set(ranges, true);
   };
@@ -243,6 +271,9 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           };
         }),
         EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            for (const [place, at] of places) places.set(place, update.changes.mapPos(at, 1));
+          }
           if (update.selectionSet || update.docChanged) {
             const sel = update.state.selection.main;
             host.selection(sel.from, sel.to);
@@ -282,7 +313,18 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     sync(view: View, writable: boolean) {
       current = view;
       const doc = cm.state.doc.toString();
-      if (doc !== view.text) {
+      const at = insertion;
+      insertion = undefined;
+      if (at !== undefined && view.text.length > doc.length) {
+        const insert = view.text.slice(at, at + view.text.length - doc.length);
+        const { main } = cm.state.selection;
+        cm.dispatch({
+          changes: { from: at, insert },
+          // Ready to carry on after it, unless the author has gone elsewhere.
+          ...(main.empty && main.head === at && { selection: { anchor: at + insert.length } }),
+          annotations: fromCore.of(true),
+        });
+      } else if (doc !== view.text) {
         // Only what differs, so that the cursor and the scroll stay by the text they were at.
         const most = Math.min(doc.length, view.text.length);
         let from = 0;
@@ -306,6 +348,18 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         });
       }
       redraw(cm);
+    },
+    hold(place: string) {
+      places.set(place, cm.state.selection.main.to);
+      redraw(cm);
+    },
+    held: (place: string) => places.get(place),
+    release(place: string) {
+      if (places.delete(place)) redraw(cm);
+    },
+    cursor: () => cm.state.selection.main.to,
+    inserting(at: number) {
+      insertion = at;
     },
     focus() {
       cm.focus();

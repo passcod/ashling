@@ -5,8 +5,6 @@ import { App } from "./App.js";
 import { Documents } from "./Documents.js";
 import { Library } from "./library.js";
 import init from "./pkg/ashling_wasm.js";
-import { Recordings } from "./recordings.js";
-import { RecordingsPage } from "./RecordingsPage.js";
 import { Session, describeAdopted } from "./session.js";
 import { Sync } from "./sync.js";
 import { watchForUpdates } from "./UpdateBanner.js";
@@ -62,27 +60,6 @@ async function showAccount(sync: Sync, signal: AbortSignal, invite: string): Pro
   if (signal.aborted) return;
   sync.stands(now);
   show(() => <AccountPage standing={now} invite={invite} changed={(to) => sync.stands(to)} />);
-}
-
-async function showRecordings(library: Library, sync: Sync, signal: AbortSignal): Promise<void> {
-  const recordings = await Recordings.open();
-  const kept = await recordings.list();
-  if (signal.aborted) {
-    recordings.close();
-    return;
-  }
-  show(
-    () => (
-      <RecordingsPage
-        recordings={recordings}
-        kept={kept}
-        library={library}
-        sync={sync}
-        open={open}
-      />
-    ),
-    () => recordings.close(),
-  );
 }
 
 async function showDocument(
@@ -152,7 +129,6 @@ async function main(): Promise<void> {
       if (id === "account") await showAccount(sync, signal, "");
       // spec: ACC#invites
       else if (id.startsWith(INVITE)) await showAccount(sync, signal, id.slice(INVITE.length));
-      else if (id === "recordings") await showRecordings(library, sync, signal);
       else if (id) await showDocument(library, sync, id, signal);
       else await showDocuments(library, sync, signal);
     } catch (error) {

@@ -10,8 +10,11 @@ import type {
 } from "./pkg/ashling_wasm.js";
 import { createEditor, type Change, type Editor } from "./editor.js";
 import { shownAs } from "./Documents.js";
+import { createDictation } from "./dictation.js";
 import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
+import { NARROW } from "./narrow.js";
 import type { Library, Synced } from "./library.js";
+import { RecordingBar, RecordingsSection } from "./RecordingsPanel.js";
 import type { Session } from "./session.js";
 import type { Sync } from "./sync.js";
 import { UpdateBanner } from "./UpdateBanner.js";
@@ -55,7 +58,6 @@ function stateLabel(layer: LayerView): string {
     : `state ${layer.applied ? (layer.shown ? 2 : 3) : layer.shown ? 1 : 0}`;
 }
 
-const NARROW = "(max-width: 760px)";
 /** How far a horizontal swipe must travel to move the panel, in CSS pixels. */
 const SWIPE = 60;
 
@@ -96,6 +98,21 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     refresh();
     if (!narrow()) editor?.focus();
   };
+
+  // spec: DIC#putting-a-transcript-in-the-document
+  const dictation = createDictation({
+    document: props.session.id(),
+    library: props.library,
+    editor: () => editor,
+    want: (wanted) => (props.session.wanted = wanted),
+    insert(at, transcript) {
+      const refusal = props.session.run((core) => core.dictate(at, transcript, Date.now()));
+      if (refusal) return REFUSALS[refusal] ?? refusal;
+      editor?.inserting(at);
+      refresh();
+      return undefined;
+    },
+  });
 
   const describe = (mark: Mark): string => {
     const layer = layerById().get(mark.layer);
@@ -277,6 +294,18 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
             editor?.focus();
           }}
         />
+        <Show when={!dictation.recorder()}>
+          <button
+            class="record"
+            disabled={preview() || locked() || dictation.starting()}
+            onClick={() => {
+              void dictation.record();
+              if (!narrow()) editor?.focus();
+            }}
+          >
+            <span class="light" aria-hidden="true" /> Record
+          </button>
+        </Show>
         <button disabled={!view().canUndo || locked()} onClick={() => act((core) => core.undo())}>
           Undo
         </button>
@@ -340,6 +369,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           document to a file.
         </div>
       </Show>
+      <RecordingBar dictation={dictation} signedIn={props.sync.signedIn() !== undefined} />
       <Show when={message()}>
         <div class="message" role="alert">
           {message()}
@@ -435,6 +465,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
               </For>
             </ol>
           </section>
+          <RecordingsSection dictation={dictation} blocked={preview() || locked()} />
           <section>
             <h2>Document</h2>
             <div class="files">

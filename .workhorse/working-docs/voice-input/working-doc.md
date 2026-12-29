@@ -126,14 +126,13 @@ The rules and the marks are separate, which also gives a mode with no AI after r
 
 ## What is built
 
-Recording, keeping recordings, transcribing a whole recording, and a document with the transcript and fillers as layers: see the [dictation spec](../../specs/voice/dictation.md).
+Recording in a document, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer: see the [dictation spec](../../specs/voice/dictation.md).
 
 Still to come:
 
 - Marking notes, instructions, markers and the rest. This needs Copilot on the server: a token, room for its runtime, and Q4 settled for anyone but the author.
 - New Zealand spelling, "like" and stumbles, as layers of their own.
 - Text appearing while recording.
-- Dictating into a document that already exists.
 - Recordings on more than one device.
 
 ## Open questions
@@ -141,7 +140,7 @@ Still to come:
 - [x] **Q1. The author's recording.** How do the options do on a real reading at an ordinary microphone? Scribe v3 does well enough to build on, see [above](#the-authors-recording). A better microphone and the other providers are still to be compared.
 - [ ] **Q2. Which other providers to try.** Each needs its own account and key. AssemblyAI and Speechmatics look the most different from ElevenLabs in ways that matter here.
 - [ ] **Q3. Retention.** Is it acceptable that ElevenLabs keeps recordings and transcripts? [privacy.md](../../../privacy.md) has to name every company that receives audio or text before the app sends it any.
-- [ ] **Q4. Decision models for other people.** May the server use one person's Copilot for everyone's documents, or would each author connect their own?
+- [ ] **Q4. Decision models for other people.** May the server use one person's Copilot for everyone's documents, or would each author connect their own? For the trial, only the author's own account uses it.
 - [x] **Q5. Instructions.** Should spoken instructions be carried out, or only marked for the author to act on? Only marked: they are the author's instructions to themselves for when they edit.
 - [x] **Q6. Notes.** Where do spoken notes go: a classification layer over text that stays in place, or somewhere beside the text? In the document, as layers like everything else, until use shows otherwise.
-- [ ] **Q7. Where recordings belong.** Should they stay in the browser that made them, or be kept in the account too? The build keeps them in the browser, so clearing its data loses them.
+- [x] **Q7. Where recordings belong.** Should they stay in the browser that made them, or be kept in the account too? In the account too, stored with the documents.

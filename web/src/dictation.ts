@@ -1,0 +1,203 @@
+import { createSignal, onSettled } from "solid-js";
+import { transcribe } from "./account.js";
+import { NARROW } from "./narrow.js";
+import type { Editor } from "./editor.js";
+import type { Library } from "./library.js";
+import { Recorder, type Recording, Recordings } from "./recordings.js";
+
+/** Where the names to expect are kept in this browser. */
+const NAMES = "ashling-names";
+
+const NOT_KEPT_IN = "The transcript is ready, but couldn't be put in. It's with the recording.";
+
+export interface Page {
+  document: string;
+  library: Library;
+  editor: () => Editor | undefined;
+  /** Puts a transcript in the text. Returns why, if it can't be. */
+  insert: (at: number, transcript: string) => string | undefined;
+  /** Says whether there are recordings, which make even an empty document worth keeping. */
+  want: (wanted: boolean) => void;
+}
+
+export type Dictation = ReturnType<typeof createDictation>;
+
+/** Recording in an open document, and putting what was said in it. */
+export function createDictation(page: Page) {
+  const [kept, setKept] = createSignal<Recording[]>([]);
+  const [message, setMessage] = createSignal<string>();
+  const [trouble, setTrouble] = createSignal<string>();
+  const [starting, setStarting] = createSignal(false);
+  const [recorder, setRecorder] = createSignal<Recorder>();
+  const [time, setTime] = createSignal(0);
+  /** The recordings being transcribed, or waiting for it. */
+  const [transcribing, setTranscribing] = createSignal<string[]>([]);
+  const [names, setNames] = createSignal(localStorage.getItem(NAMES) ?? "");
+  let current: Recorder | undefined;
+  /** The one to transcribe once it has stopped. */
+  let wanted: string | undefined;
+  let queue: Promise<void> = Promise.resolve();
+  let left = false;
+
+  const say = (error: unknown) =>
+    setMessage(error instanceof Error ? error.message : String(error));
+
+  // spec: DIC#recordings
+  const refresh = async () => {
+    const [all, documents] = await Promise.all([
+      Recordings.all().then((recordings) => recordings.list()),
+      page.library.list(),
+    ]);
+    if (left) return;
+    const others = new Set(documents.map((d) => d.id));
+    others.delete(page.document);
+    const mine = all.filter((r) => !others.has(r.document ?? "") && r.id !== current?.id);
+    page.want(current !== undefined || mine.some((r) => r.document === page.document));
+    setKept(mine);
+  };
+
+  const attempt = async (action: (recordings: Recordings) => Promise<void>) => {
+    setMessage(undefined);
+    try {
+      await action(await Recordings.all());
+    } catch (error) {
+      say(error);
+    }
+    await refresh().catch(say);
+  };
+
+  // spec: DIC#recording
+  const warn = (event: BeforeUnloadEvent) => {
+    if (current) event.preventDefault();
+  };
+
+  onSettled(() => {
+    refresh().catch(say);
+    const ticking = setInterval(() => {
+      if (current) setTime(Date.now() - current.startedAt);
+    }, 250);
+    addEventListener("beforeunload", warn);
+    return () => {
+      left = true;
+      clearInterval(ticking);
+      removeEventListener("beforeunload", warn);
+      current?.stop();
+    };
+  });
+
+  // spec: DIC#putting-a-transcript-in-the-document
+  /** Returns the recording as it now is. */
+  const place = (recording: Recording, transcript: string): Recording => {
+    if (left) return recording;
+    const editor = page.editor();
+    const at = editor?.held(recording.id) ?? editor?.cursor() ?? 0;
+    const refusal = page.insert(at, transcript);
+    if (refusal === undefined) return { ...recording, document: page.document, placed: true };
+    setMessage(`${NOT_KEPT_IN} ${refusal}`);
+    return recording;
+  };
+
+  // spec: DIC#transcription
+  /** Puts what was said in the document, having it transcribed first if it hasn't been. */
+  const write = (recording: Recording): Promise<void> => {
+    setMessage(undefined);
+    const editor = page.editor();
+    if (editor?.held(recording.id) === undefined) editor?.hold(recording.id);
+    setTranscribing((ids) => [...ids, recording.id]);
+    // One at a time, so that they go in in the order they were asked for.
+    queue = queue.then(async () => {
+      try {
+        const recordings = await Recordings.all();
+        const transcript =
+          recording.transcript ?? (await transcribe(await recordings.sound(recording), names()));
+        // Kept before anything else can go wrong.
+        const transcribed = { ...recording, transcript };
+        await recordings.keep(transcribed, 0, []);
+        const placed = place(transcribed, transcript);
+        if (placed !== transcribed) await recordings.keep(placed, 0, []);
+      } catch (error) {
+        say(error);
+      }
+      if (left) return;
+      page.editor()?.release(recording.id);
+      setTranscribing((ids) => ids.filter((id) => id !== recording.id));
+      await refresh().catch(say);
+    });
+    return queue;
+  };
+
+  const record = async () => {
+    setStarting(true);
+    await attempt(async (recordings) => {
+      const started = await Recorder.start(recordings, page.document, {
+        trouble: (reason) =>
+          setTrouble(reason && `The recording isn't being saved. Trying again. (${reason})`),
+        ended: (recording, asked) => {
+          current = undefined;
+          if (left) return;
+          setRecorder(undefined);
+          setTrouble(undefined);
+          // spec: DIC#recording
+          if (!asked) setMessage("Recording stopped: the microphone was lost.");
+          if (wanted === recording.id) {
+            void write(recording);
+          } else {
+            page.editor()?.release(recording.id);
+          }
+          void refresh().catch(say);
+        },
+      });
+      current = started;
+      if (left) {
+        started.stop();
+        return;
+      }
+      page.editor()?.hold(started.id);
+      setTime(0);
+      setRecorder(started);
+    });
+    setStarting(false);
+  };
+
+  const stop = (andWrite: boolean) => {
+    if (andWrite) wanted = current?.id;
+    current?.stop();
+    if (!matchMedia(NARROW).matches) page.editor()?.focus();
+  };
+
+  // spec: DIC#recordings
+  const add = (file: File) =>
+    attempt((recordings) =>
+      recordings.keep(
+        {
+          id: crypto.randomUUID(),
+          name: file.name,
+          at: Date.now(),
+          type: file.type,
+          document: page.document,
+        },
+        0,
+        [file],
+      ),
+    );
+
+  return {
+    kept,
+    message,
+    trouble,
+    starting,
+    recorder,
+    time,
+    transcribing,
+    names,
+    expect(to: string) {
+      setNames(to);
+      localStorage.setItem(NAMES, to);
+    },
+    attempt,
+    record,
+    stop,
+    write,
+    add,
+  };
+}

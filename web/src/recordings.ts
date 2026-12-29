@@ -16,8 +16,12 @@ export interface Recording {
   type: string;
   /** In milliseconds, or none if it isn't known. */
   length?: number;
-  /** The document last made from it. */
+  /** The document it belongs to. */
   document?: string;
+  /** What was heard in it, once transcribed. */
+  transcript?: string;
+  /** Whether its transcript was put in the document. */
+  placed?: boolean;
 }
 
 function wholeOf(id: string): IDBKeyRange {
@@ -27,20 +31,26 @@ function wholeOf(id: string): IDBKeyRange {
 // spec: DIC#recordings
 /** The recordings kept in this browser, apart from documents so that neither holds up the other. */
 export class Recordings {
+  private static opened: Promise<Recordings> | undefined;
+
   private constructor(private readonly db: IDBDatabase) {}
 
-  static async open(): Promise<Recordings> {
+  /** Opened when first needed, and then for as long as the editor is. */
+  static all(): Promise<Recordings> {
+    this.opened ??= this.open().catch((error: unknown) => {
+      this.opened = undefined;
+      throw error;
+    });
+    return this.opened;
+  }
+
+  private static async open(): Promise<Recordings> {
     const req = indexedDB.open(DATABASE, 1);
     req.addEventListener("upgradeneeded", () => {
       req.result.createObjectStore(RECORDINGS, { keyPath: "id" });
       req.result.createObjectStore(PARTS);
     });
     return new Recordings(await request(req));
-  }
-
-  /** Lets go once what is under way is finished. */
-  close(): void {
-    this.db.close();
   }
 
   async list(): Promise<Recording[]> {
@@ -77,8 +87,8 @@ export class Recordings {
 export interface Telling {
   /** Called when saving fails, and with nothing once it works again. */
   trouble: (reason: string | undefined) => void;
-  /** Called once it has stopped, with whether the author stopped it. */
-  ended: (asked: boolean) => void;
+  /** Called once it has stopped and is saved, with whether the author stopped it. */
+  ended: (recording: Recording, asked: boolean) => void;
 }
 
 // spec: DIC#recording
@@ -97,6 +107,7 @@ export class Recorder {
   private constructor(
     private readonly recordings: Recordings,
     private readonly microphone: MediaStream,
+    document: string,
     private readonly telling: Telling,
   ) {
     this.recorder = new MediaRecorder(microphone);
@@ -105,6 +116,7 @@ export class Recorder {
       name: "",
       at: Date.now(),
       type: this.recorder.mimeType,
+      document,
     };
     this.recorder.addEventListener("dataavailable", ({ data }) => {
       if (data.size > 0) this.waiting.push(data);
@@ -113,7 +125,7 @@ export class Recorder {
     this.recorder.addEventListener("stop", () => void this.finish());
   }
 
-  static async start(recordings: Recordings, telling: Telling): Promise<Recorder> {
+  static async start(recordings: Recordings, into: string, telling: Telling): Promise<Recorder> {
     const microphone = await navigator.mediaDevices
       .getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } })
       .catch((error: unknown) => {
@@ -124,7 +136,7 @@ export class Recorder {
         if (name === "NotFoundError") throw new Error("There's no microphone to record with.");
         throw error;
       });
-    const recorder = new Recorder(recordings, microphone, telling);
+    const recorder = new Recorder(recordings, microphone, into, telling);
     recorder.recorder.start(PART);
     void navigator.storage?.persist();
     document.addEventListener("visibilitychange", recorder.stayAwake);
@@ -144,12 +156,17 @@ export class Recorder {
       .catch(() => {});
   };
 
+  get id(): string {
+    return this.recording.id;
+  }
+
   get startedAt(): number {
     return this.recording.at;
   }
 
   stop(): void {
     this.asked = true;
+    this.recording.length = Date.now() - this.recording.at;
     if (this.recorder.state !== "inactive") this.recorder.stop();
   }
 
@@ -157,9 +174,10 @@ export class Recorder {
   private save(): void {
     this.saving = this.saving.then(async () => {
       const parts = [...this.waiting];
-      const recording = { ...this.recording, length: Date.now() - this.recording.at };
+      if (this.recorder.state !== "inactive")
+        this.recording.length = Date.now() - this.recording.at;
       try {
-        await this.recordings.keep(recording, this.kept, parts);
+        await this.recordings.keep(this.recording, this.kept, parts);
       } catch (error) {
         this.failing = true;
         this.telling.trouble(error instanceof Error ? error.message : String(error));
@@ -186,6 +204,6 @@ export class Recorder {
       // oxlint-disable-next-line no-await-in-loop -- as above
       await this.saving;
     }
-    this.telling.ended(this.asked);
+    this.telling.ended(this.recording, this.asked);
   }
 }

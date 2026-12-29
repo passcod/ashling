@@ -77,6 +77,8 @@ fn change(range: Range<usize>, text: String, at: u64) -> Op {
 
 fn is_filler(word: &[char]) -> bool {
 	let mut word: Vec<char> = word.iter().flat_map(|c| c.to_lowercase()).collect();
+	// One cut short is written with a hyphen.
+	word.truncate(word.len() - usize::from(word.last() == Some(&'-')));
 	word.dedup();
 	matches!(
 		word.iter().collect::<String>().as_str(),
@@ -183,6 +185,7 @@ mod tests {
 	fn fillers_go_with_what_set_them_apart() {
 		for (spoken, written) in [
 			("Um, so it began.", "So it began."),
+			("And she, uh- She left.", "And she, She left."),
 			("Um, Uh, so it began.", "So it began."),
 			("It was, uh, cold.", "It was cold."),
 			("It was, um, uh, cold.", "It was cold."),

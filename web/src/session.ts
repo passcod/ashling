@@ -152,19 +152,6 @@ export async function addFile(library: Library, file: string): Promise<string> {
   }
 }
 
-// spec: DIC#document-from-a-transcript
-/** Adds a document made from a transcript. Returns its identifier. */
-export async function addDictated(library: Library, transcript: string): Promise<string> {
-  const editor = Editor.dictated(transcript, Date.now());
-  try {
-    const entry = newEntry("", openingOf(editor.view().text));
-    await library.add(entry, editor.save());
-    return entry.id;
-  } finally {
-    editor.free();
-  }
-}
-
 /** Fills in the opening words of the document moved in from an earlier version, if any. */
 export async function describeAdopted(library: Library): Promise<void> {
   const stored = library.adopted && (await library.load(library.adopted));
@@ -188,6 +175,8 @@ export class Session {
 
   /** Whether the document is being written somewhere else, and so can't be changed here. */
   locked = false;
+  /** Whether it's worth keeping even with nothing in it. */
+  wanted = false;
 
   /** What changed here after the first `at` changes. */
   private recent: { at: number; changes: Change[] };
@@ -245,7 +234,7 @@ export class Session {
     this.onReplaced = () => {};
     // A document nothing was ever put in isn't worth a place in the list.
     const empty = this.entry.title === "" && this.current.layers.length === 0;
-    if (this.next === 0 && !this.followed && empty) {
+    if (this.next === 0 && !this.followed && empty && !this.wanted) {
       void this.library.remove([this.entry.id]);
     }
     this.release();
