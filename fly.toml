@@ -1,6 +1,10 @@
 # The app's name is given when deploying, from the FLY_APP variable on GitHub.
 primary_region = "sin"
 
+[env]
+# Passkeys are tied to this, so changing it locks everyone out.
+ASHLING_ORIGIN = "https://ashling.passcod.nz"
+
 [http_service]
 internal_port = 8080
 force_https = true
