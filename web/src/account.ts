@@ -1,5 +1,7 @@
 export interface Passkey {
   id: string;
+  /** Empty when the author hasn't given it one. */
+  name: string;
   added: number;
   used: number;
   /** Whether this browser signed in with it. */
@@ -85,6 +87,11 @@ export function createAccount(invite: string): Promise<Account> {
 // spec: ACC#passkeys
 export function addPasskey(): Promise<Account> {
   return makePasskey("passkeys");
+}
+
+// spec: ACC#passkeys
+export async function renamePasskey(id: string, name: string): Promise<Account> {
+  return (await (await ask("PATCH", `passkeys/${id}`, { name })).json()) as Account;
 }
 
 export async function removePasskey(id: string): Promise<void> {

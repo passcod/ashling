@@ -6,6 +6,7 @@ import {
   addPasskey,
   createAccount,
   removePasskey,
+  renamePasskey,
   signIn,
   signOut,
   standing,
@@ -87,7 +88,21 @@ export function AccountPage(props: { standing: Standing; invite: string }) {
                   <For each={signedIn().passkeys} keyed={(p) => p.id}>
                     {(passkey) => (
                       <li>
-                        <span>
+                        <input
+                          class="title"
+                          aria-label="Passkey name"
+                          placeholder="Name this passkey"
+                          maxlength={100}
+                          value={passkey().name}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                          }}
+                          onChange={(e) => {
+                            const { value } = e.currentTarget;
+                            void attempt(() => renamePasskey(passkey().id, value));
+                          }}
+                        />
+                        <span class="hint">
                           Added {day.format(passkey().added)}, last used{" "}
                           {day.format(passkey().used)}
                           <Show when={passkey().here}> (used here)</Show>
