@@ -94,7 +94,7 @@ They can't write text, which suits the rule that AI doesn't write here, and the 
 
 - Tried on the author's computer, with their own Copilot sign-in. Two models were offered: GPT-6 Luna Decisions, the default, and Microsoft-Decision-1.1. Both take 32 questions and 256 KiB a request, and answered in about 0.4 seconds.
 - The token can be a fine-grained personal access token owned by a personal account, with the "Copilot Requests" permission.
-- The only documented way in is GitHub's SDK, which exists for Rust and runs a copy of the Copilot runtime. That took about 275 MB of disk with the Node version, and about 55 MB more memory when idle. The server has 256 MB of memory, so it might fit, and its image would grow a lot.
+- The only documented way in is GitHub's SDK, which exists for Rust and runs a copy of the Copilot runtime. The part needed here is two files, 180 MB, and takes about 15 MB of memory of its own while it runs, besides what it maps from those files. The server starts it for each transcript.
 - The SDK marks them as experimental.
 - Using one person's Copilot for other people's documents may not be allowed; the terms haven't been read.
 
@@ -126,11 +126,11 @@ The rules and the marks are separate, which also gives a mode with no AI after r
 
 ## What is built
 
-Recording in a document, keeping recordings in the account, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer: see the [dictation spec](../../specs/voice/dictation.md).
+Recording in a document, keeping recordings in the account, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer and notes, instructions and retakes marked in others: see the [dictation spec](../../specs/voice/dictation.md).
 
 Still to come:
 
-- Marking notes, instructions, markers and the rest. This needs Copilot on the server: a token, room for its runtime, and Q4 settled for anyone but the author.
+- Marking for anyone but the author, which needs Q4 settled.
 - New Zealand spelling, "like" and stumbles, as layers of their own.
 - Text appearing while recording.
 

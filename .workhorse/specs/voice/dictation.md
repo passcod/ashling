@@ -47,6 +47,7 @@ A recording is kept under `recordings/<account>/<recording>/`, as `sound`, the a
 | `length` | how long it is in milliseconds; left out when not known |
 | `document` | the document it belongs to; left out when it has none |
 | `transcript` | what was heard in it; left out until it is transcribed |
+| `marks` | the [sentences that aren't the text](#what-isnt-the-text), as an array of objects with `from` and `to`, counted in characters of the transcript, and `kind`; left out until it is sorted |
 | `placed` | `true` once its transcript was put in the document; left out otherwise |
 
 In place of a deleted recording there is only an empty object named `removed`.
@@ -81,6 +82,33 @@ The author's own changes MUST NOT go in any of these layers: the next one MUST s
 Undo MUST NOT act on them.
 
 Where a transcript can't be put in, because the document is closed, shows a [preview](../overview.md#preview) or is being written somewhere else, the editor MUST keep the transcript with the recording, and the author MUST be able to put it in later without having it transcribed again.
+
+## What isn't the text
+
+While dictating, an author also says things that aren't meant for the text.
+Where it can, the editor MUST have each sentence of a transcript sorted by an AI model into one of these kinds, and mark all but the text itself in floating classification layers of the document.
+
+| kind | the author | marked in |
+| --- | --- | --- |
+| text | says what is meant for the document | nothing |
+| note | thinks aloud about the story, its world or its wording | "Notes" |
+| instruction | says how something should be written, punctuated or formatted | "Instructions" |
+| marker | says who is speaking, or that they are coming back to the text | "Instructions" |
+| spelling | spells out a name or a word | "Instructions" |
+| correction | replaces the wording they just said | "Retakes" |
+| retake | says a phrase again to get it right | "Retakes" |
+
+Sentences next to each other that are marked in the same layer MUST make one area.
+A document has at most one layer of each name for this: later transcripts are marked in the one it has.
+
+Marking MUST NOT add, change or remove any text, and nothing the author says MUST be carried out: instructions are for the author, when they edit.
+The AI model MUST only choose between the kinds.
+
+Where a transcript can't be sorted, it MUST be put in without marks, and the editor MUST say so.
+A server without a service to do it with, or that may not use it for this author, need not say so.
+
+> [!NOTE]
+> The service is tied to one person's plan with its provider, so for now the server uses it only for the account that was created first.
 
 ## Fillers
 
