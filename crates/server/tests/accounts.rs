@@ -22,7 +22,7 @@ use public_suffix::PublicSuffixList;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
-use webauthn_rs::prelude::Url;
+use webauthn_rs::prelude::{Url, Uuid};
 
 const ORIGIN: &str = "https://ashling.example.com";
 
@@ -804,4 +804,96 @@ async fn a_recording_too_large_to_transcribe_is_refused() {
 		.send(request.body(Body::empty()).expect("request"))
 		.await;
 	assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+async fn send_sound(
+	server: &Server,
+	device: &Device,
+	id: Uuid,
+	sound: Vec<u8>,
+	length: usize,
+) -> StatusCode {
+	let request = Request::put(format!("/api/recordings/{id}/sound"))
+		.header(header::CONTENT_LENGTH, length)
+		.header(header::COOKIE, device.cookie.as_deref().unwrap_or("none=0"));
+	server
+		.send(request.body(sound.into()).expect("request"))
+		.await
+		.status
+}
+
+async fn sound_of(server: &Server, device: &Device, id: Uuid) -> (StatusCode, Vec<u8>) {
+	let request = Request::get(format!("/api/recordings/{id}/sound"))
+		.header(header::COOKIE, device.cookie.as_deref().unwrap_or("none=0"));
+	let request = request.body(Body::empty()).expect("request");
+	let answer = server
+		.routes
+		.clone()
+		.oneshot(request)
+		.await
+		.expect("answer");
+	let status = answer.status();
+	let sound = answer
+		.into_body()
+		.collect()
+		.await
+		.expect("sound")
+		.to_bytes();
+	(status, sound.to_vec())
+}
+
+// spec: DIC#recordings-in-an-account
+#[tokio::test]
+async fn recordings_are_kept_until_deleted_and_only_for_their_account() {
+	let server = Server::new();
+	let (mut one, mut other) = (Device::new(), Device::new());
+	let id = Uuid::new_v4();
+	let address = format!("/api/recordings/{id}");
+	// More than one piece, and a bit.
+	let sound: Vec<u8> = (0..11 * 1024 * 1024u32).map(|i| (i % 251) as u8).collect();
+	let length = sound.len();
+	let refused = send_sound(&server, &one, id, sound.clone(), length).await;
+	assert_eq!(refused, StatusCode::UNAUTHORIZED);
+
+	one.create(&server, &server.code().await).await;
+	other.create(&server, &server.code().await).await;
+	let short = send_sound(&server, &one, id, sound.clone(), length + 1).await;
+	assert_eq!(short, StatusCode::BAD_REQUEST);
+	assert_eq!(sound_of(&server, &one, id).await.0, StatusCode::NOT_FOUND);
+	let large = send_sound(&server, &one, id, Vec::new(), 1 << 31).await;
+	assert_eq!(large, StatusCode::PAYLOAD_TOO_LARGE);
+
+	let kept = send_sound(&server, &one, id, sound.clone(), length).await;
+	assert_eq!(kept, StatusCode::NO_CONTENT);
+	let bad = one.ask(&server, "PUT", &address, json!("words")).await;
+	assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+	let about = json!({ "name": "", "at": 1, "type": "audio/webm" });
+	let described = one.ask(&server, "PUT", &address, about.clone()).await;
+	assert_eq!(described.status, StatusCode::OK, "{}", described.body);
+
+	let listed = one.ask(&server, "GET", "/api/recordings", json!({})).await;
+	assert_eq!(
+		listed.body["recordings"],
+		json!({ id.to_string(): described.body["version"] })
+	);
+	assert_eq!(
+		one.ask(&server, "GET", &address, json!({})).await.body,
+		about
+	);
+	assert_eq!(sound_of(&server, &one, id).await, (StatusCode::OK, sound));
+
+	let theirs = other
+		.ask(&server, "GET", "/api/recordings", json!({}))
+		.await;
+	assert_eq!(theirs.body["recordings"], json!({}));
+	assert_eq!(sound_of(&server, &other, id).await.0, StatusCode::NOT_FOUND);
+
+	one.ask(&server, "DELETE", &address, json!({})).await;
+	let listed = one.ask(&server, "GET", "/api/recordings", json!({})).await;
+	assert_eq!(listed.body["recordings"], json!({ id.to_string(): null }));
+	assert_eq!(sound_of(&server, &one, id).await.0, StatusCode::NOT_FOUND);
+	let again = one.ask(&server, "PUT", &address, about).await;
+	assert_eq!(again.status, StatusCode::GONE);
+	let again = send_sound(&server, &one, id, vec![1], 1).await;
+	assert_eq!(again, StatusCode::GONE);
 }

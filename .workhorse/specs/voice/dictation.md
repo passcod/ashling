@@ -22,14 +22,41 @@ A recording MUST be kept until the author deletes it, whatever happens to its tr
 The editor MUST list a document's recordings with the document, the latest first, and the author MUST be able to play, save to a file and delete each.
 Recordings whose document is gone, or that never had one, MUST be listed with every document.
 The author MUST be able to add a recording to a document from an audio file.
-Recordings MUST stay in the browser they were made in, except to be transcribed when the author asks.
-The editor MUST tell the author that they do.
+
+## Recordings in an account
+
+While the author is signed in, every finished recording in the browser that isn't in another account MUST be uploaded to their [account](../server/accounts.md), with what is known of it and its transcript.
+Uploading MUST NOT delay recording, transcribing or the syncing of documents, and MUST be tried again until it succeeds.
+The editor MUST show which recordings aren't uploaded yet, and that they stay in the browser while signed out.
+
+Every recording in the account MUST be listed on each device that is signed in, no later than when it next connects.
+Its sound need only be fetched when the author asks for something that needs it.
+Where a recording's details were changed in two places, the last to be uploaded is kept.
+
+Deleting a recording MUST delete it from the account and from every device, sound and transcript included, and it MUST NOT come back from a device that still had it.
+A recording missing from the account without having been deleted MUST be uploaded again from any device that has it.
+Recordings are not [backed up](../server/upkeep.md#backups), since a recording's sound never changes.
+
+A recording is kept under `recordings/<account>/<recording>/`, as `sound`, the audio file as the browser made it or the author gave it, and `about`, a JSON object with these fields.
+
+| field | holds |
+| --- | --- |
+| `name` | the name of the file it came from, or an empty string |
+| `at` | when it was made or added, in milliseconds since the Unix epoch |
+| `type` | the media type of the sound |
+| `length` | how long it is in milliseconds; left out when not known |
+| `document` | the document it belongs to; left out when it has none |
+| `transcript` | what was heard in it; left out until it is transcribed |
+| `placed` | `true` once its transcript was put in the document; left out otherwise |
+
+In place of a deleted recording there is only an empty object named `removed`.
 
 ## Transcription
 
 A recording MUST be sent to be transcribed only when the author asks for that recording, which they MUST be able to do as they stop it.
 The server MUST refuse to transcribe for anyone who isn't signed in.
-The server MUST NOT keep recordings or transcripts, and MUST NOT write their contents to its logs.
+Being asked to transcribe a recording MUST NOT by itself make the server keep it or its transcript.
+The server MUST NOT write the contents of either to its logs.
 The credentials for a speech recognition service MUST NOT be given to browsers.
 Transcripts MUST be asked for as spoken, with nothing left out or rewritten.
 
@@ -44,6 +71,7 @@ A recording made in a document belongs to it, and its transcript MUST go in that
 It MUST go where the cursor was when recording started, however the text around that place has changed since, and the editor MUST show that place until then.
 Transcripts of recordings made one after another at the same place MUST be put in in the order they were recorded.
 A recording transcribed later MUST have its transcript put in where the cursor is when the author asks.
+If the author hasn't placed the cursor since opening the document, its end counts as where the cursor is.
 
 The whole transcript, as recognised, MUST go in a [layer](../overview.md#layer) of its own.
 The editor MUST set it apart with a space from a word it would otherwise run into.

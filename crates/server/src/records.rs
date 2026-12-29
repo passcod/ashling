@@ -11,7 +11,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use data_encoding::HEXLOWER;
 use futures_util::TryStreamExt as _;
 use object_store::{
-	Error, ObjectStore, ObjectStoreExt as _, PutMode, PutOptions, UpdateVersion, path::Path,
+	Error, GetResult, ObjectStore, ObjectStoreExt as _, PutMode, PutOptions, UpdateVersion,
+	WriteMultipart, path::Path,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
@@ -86,6 +87,15 @@ pub struct KeptSession {
 	pub hash: String,
 	pub passkey: String,
 	pub began: u64,
+}
+
+/// What a recording is kept as.
+// spec: DIC#recordings-in-an-account
+#[derive(Debug, Clone, Copy)]
+pub enum Piece {
+	Sound,
+	About,
+	Removed,
 }
 
 pub fn now() -> u64 {
@@ -239,6 +249,83 @@ impl Records {
 		}
 	}
 
+	/// The version of what is known of every recording in an account, or nothing for one that was
+	/// deleted.
+	pub async fn recordings(&self, account: Uuid) -> Result<HashMap<Uuid, Option<String>>, Error> {
+		let folder = Path::from_iter(["recordings", &account.to_string()]);
+		let mut found = self.0.list(Some(&folder));
+		let mut recordings = HashMap::new();
+		while let Some(object) = found.try_next().await? {
+			let parts: Vec<_> = object.location.parts().skip(2).collect();
+			let [id, piece] = &parts[..] else { continue };
+			let Ok(id) = id.as_ref().parse() else {
+				continue;
+			};
+			match piece.as_ref() {
+				"removed" => {
+					recordings.insert(id, None);
+				}
+				"about" => {
+					let version = quoted(&object.e_tag.ok_or_else(unversioned)?);
+					recordings.entry(id).or_insert(Some(version));
+				}
+				_ => {}
+			}
+		}
+		Ok(recordings)
+	}
+
+	pub async fn recording(
+		&self,
+		account: Uuid,
+		id: Uuid,
+		piece: Piece,
+	) -> Result<Option<GetResult>, Error> {
+		match self.0.get(&recording_path(account, id, piece)).await {
+			Ok(found) => Ok(Some(found)),
+			Err(Error::NotFound { .. }) => Ok(None),
+			Err(error) => Err(error),
+		}
+	}
+
+	pub async fn describe_recording(
+		&self,
+		account: Uuid,
+		id: Uuid,
+		about: Bytes,
+	) -> Result<String, Error> {
+		let path = recording_path(account, id, Piece::About);
+		let kept = self.0.put(&path, about.into()).await?;
+		Ok(quoted(&kept.e_tag.ok_or_else(unversioned)?))
+	}
+
+	pub async fn write_sound(&self, account: Uuid, id: Uuid) -> Result<WriteMultipart, Error> {
+		let path = recording_path(account, id, Piece::Sound);
+		Ok(WriteMultipart::new(self.0.put_multipart(&path).await?))
+	}
+
+	pub async fn recording_removed(&self, account: Uuid, id: Uuid) -> Result<bool, Error> {
+		let path = recording_path(account, id, Piece::Removed);
+		match self.0.head(&path).await {
+			Ok(_) => Ok(true),
+			Err(Error::NotFound { .. }) => Ok(false),
+			Err(error) => Err(error),
+		}
+	}
+
+	/// Leaves only word that it was removed, and does so first in case the rest fails.
+	pub async fn remove_recording(&self, account: Uuid, id: Uuid) -> Result<(), Error> {
+		let removed = recording_path(account, id, Piece::Removed);
+		self.0.put(&removed, Bytes::new().into()).await?;
+		for piece in [Piece::Sound, Piece::About] {
+			match self.0.delete(&recording_path(account, id, piece)).await {
+				Ok(()) | Err(Error::NotFound { .. }) => {}
+				Err(error) => return Err(error),
+			}
+		}
+		Ok(())
+	}
+
 	/// Every document there is.
 	pub async fn all_documents(&self) -> Result<BTreeMap<Place, Listed>, Error> {
 		let folder = Path::from("documents");
@@ -383,6 +470,16 @@ fn placed(path: &Path) -> Option<(Place, Option<NaiveDate>)> {
 		document: place.1.as_ref().parse().ok()?,
 	};
 	Some((place, day))
+}
+
+fn recording_path(account: Uuid, id: Uuid, piece: Piece) -> Path {
+	let (account, id) = (account.to_string(), id.to_string());
+	let piece = match piece {
+		Piece::Sound => "sound",
+		Piece::About => "about",
+		Piece::Removed => "removed",
+	};
+	Path::from_iter(["recordings", &account, &id, piece])
 }
 
 fn invite_path(hash: &str) -> Path {

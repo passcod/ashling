@@ -18,6 +18,7 @@ pub use transcripts::Transcriber;
 mod accounts;
 mod desks;
 mod documents;
+mod recordings;
 mod records;
 mod transcripts;
 mod upkeep;

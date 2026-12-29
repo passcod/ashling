@@ -126,14 +126,13 @@ The rules and the marks are separate, which also gives a mode with no AI after r
 
 ## What is built
 
-Recording in a document, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer: see the [dictation spec](../../specs/voice/dictation.md).
+Recording in a document, keeping recordings in the account, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer: see the [dictation spec](../../specs/voice/dictation.md).
 
 Still to come:
 
 - Marking notes, instructions, markers and the rest. This needs Copilot on the server: a token, room for its runtime, and Q4 settled for anyone but the author.
 - New Zealand spelling, "like" and stumbles, as layers of their own.
 - Text appearing while recording.
-- Recordings on more than one device.
 
 ## Open questions
 
