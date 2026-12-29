@@ -48,6 +48,10 @@ ElevenLabs does keep what it is sent, under its own policy, and may use it to im
 It isn't told who you are, but a recording is of your voice, and of whatever you say.
 Nothing is sent to ElevenLabs unless you ask for a transcription.
 
+If yours is the first account made on this server, which is its operator's, each transcript is then sent to [GitHub Copilot](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), and by it to the company behind the AI model it uses.
+The model sorts the sentences that are notes to yourself from those meant for your text; it doesn't write anything.
+Transcripts from other accounts aren't sent there.
+
 ## Tracking
 
 There are no advertisements, analytics or tracking.
