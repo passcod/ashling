@@ -26,7 +26,10 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs_proto::ResidentKeyRequirement;
 
-use crate::records::{Account, Invite, KeptPasskey, KeptSession, Records, hash, now};
+use crate::{
+	documents::{self, Shelves},
+	records::{Account, Invite, KeptPasskey, KeptSession, Records, hash, now},
+};
 
 const COOKIE: &str = "__Host-session";
 const SESSION: Duration = Duration::from_secs(180 * 24 * 60 * 60);
@@ -40,13 +43,14 @@ const TRIES: usize = 5;
 
 /// The accounts a server keeps.
 #[derive(Clone)]
-pub struct Accounts(Arc<Inner>);
+pub struct Accounts(pub(crate) Arc<Inner>);
 
-struct Inner {
-	records: Records,
+pub(crate) struct Inner {
+	pub(crate) records: Records,
 	webauthn: Webauthn,
 	origin: Url,
 	ceremonies: Mutex<HashMap<String, (Instant, Ceremony)>>,
+	pub(crate) shelves: Shelves,
 }
 
 /// A request to make or use a passkey that the browser has yet to answer.
@@ -65,7 +69,7 @@ enum Ceremony {
 
 /// Why a request was turned down, in words for the author.
 #[derive(Debug)]
-struct Refused(StatusCode, &'static str);
+pub(crate) struct Refused(pub(crate) StatusCode, pub(crate) &'static str);
 
 impl IntoResponse for Refused {
 	fn into_response(self) -> Response {
@@ -115,6 +119,7 @@ impl Accounts {
 			webauthn,
 			origin,
 			ceremonies: Mutex::default(),
+			shelves: Shelves::default(),
 		})))
 	}
 
@@ -131,6 +136,11 @@ impl Accounts {
 		Ok(link.into())
 	}
 
+	/// Ends what would otherwise go on for as long as a browser listens.
+	pub fn close(&self) {
+		self.0.shelves.close();
+	}
+
 	pub(crate) fn routes(self) -> Router {
 		Router::new()
 			.route("/account", get(show))
@@ -142,6 +152,7 @@ impl Accounts {
 			.route("/passkeys/finish", post(finish_adding))
 			.route("/passkeys/{id}", patch(rename).delete(remove))
 			.layer(DefaultBodyLimit::max(64 * 1024))
+			.merge(documents::routes())
 			.layer(middleware::from_fn_with_state(self.clone(), same_site_only))
 			.with_state(self)
 	}
@@ -213,7 +224,7 @@ impl Accounts {
 		Err(BUSY)
 	}
 
-	async fn signed_in(&self, jar: &CookieJar) -> Result<(Session, Account), Refused> {
+	pub(crate) async fn signed_in(&self, jar: &CookieJar) -> Result<(Session, Account), Refused> {
 		let session = Session::from(jar).ok_or(SIGNED_OUT)?;
 		let read = self.0.records.account(session.account).await?;
 		let account = read.ok_or(SIGNED_OUT)?.record;
@@ -223,8 +234,8 @@ impl Accounts {
 }
 
 /// What the cookie holds: which account, and a secret that shows it's signed in.
-struct Session {
-	account: Uuid,
+pub(crate) struct Session {
+	pub(crate) account: Uuid,
 	secret: String,
 }
 

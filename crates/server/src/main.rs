@@ -117,13 +117,16 @@ async fn serve(
 	let mut terminated = signal(SignalKind::terminate())?;
 	let listener = TcpListener::bind(listen).await?;
 	info!("listening on http://{}", listener.local_addr()?);
-	axum::serve(listener, ashling_server::routes(&editor, accounts))
+	axum::serve(listener, ashling_server::routes(&editor, accounts.clone()))
 		.with_graceful_shutdown(async move {
 			tokio::select! {
 				_ = interrupted.recv() => {}
 				_ = terminated.recv() => {}
 			}
 			info!("shutting down");
+			if let Some(accounts) = accounts {
+				accounts.close();
+			}
 		})
 		.await?;
 	Ok(())

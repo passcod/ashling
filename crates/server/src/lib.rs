@@ -15,6 +15,7 @@ use tower_http::{
 pub use accounts::Accounts;
 
 mod accounts;
+mod documents;
 mod records;
 
 const HOME: &str = include_str!("../../../homepage.md");

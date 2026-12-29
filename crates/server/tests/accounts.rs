@@ -471,3 +471,106 @@ async fn signing_in_twice_at_once_loses_neither_session() {
 	assert_eq!(one.account(&server).await.status, StatusCode::OK);
 	assert_eq!(two.account(&server).await.status, StatusCode::OK);
 }
+
+impl Device {
+	async fn put(&self, server: &Server, id: &str, version: Option<&str>, body: &str) -> Answer {
+		let (condition, version) = version.map_or(("if-none-match", "*"), |v| ("if-match", v));
+		let request = Request::put(format!("/api/documents/{id}"))
+			.header(header::COOKIE, self.cookie.as_deref().unwrap_or_default())
+			.header(condition, version);
+		server
+			.send(request.body(body.to_owned().into()).expect("request"))
+			.await
+	}
+
+	async fn list(&mut self, server: &Server) -> Value {
+		self.ask(server, "GET", "/api/documents", json!({}))
+			.await
+			.body["documents"]
+			.clone()
+	}
+}
+
+const DOCUMENT: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+// spec: SYN#conflicts
+#[tokio::test]
+async fn an_upload_only_replaces_the_version_it_was_made_from() {
+	let server = Server::new();
+	let mut device = Device::new();
+	device.create(&server, &server.code().await).await;
+	assert_eq!(device.list(&server).await, json!({}));
+
+	let first = device.put(&server, DOCUMENT, None, "one").await;
+	assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+	let first = first.body["version"].as_str().expect("version").to_owned();
+	assert_eq!(device.list(&server).await, json!({ DOCUMENT: first }));
+
+	let second = device.put(&server, DOCUMENT, Some(&first), "two").await;
+	let second = second.body["version"].as_str().expect("version").to_owned();
+	for stale in [Some(first.as_str()), None] {
+		let refused = device.put(&server, DOCUMENT, stale, "three").await;
+		assert_eq!(refused.status, StatusCode::PRECONDITION_FAILED);
+	}
+	let missing = "00000000-0000-4000-8000-000000000000";
+	let refused = device.put(&server, missing, Some(&first), "three").await;
+	assert_eq!(refused.status, StatusCode::PRECONDITION_FAILED);
+	assert_eq!(device.list(&server).await, json!({ DOCUMENT: second }));
+
+	let address = format!("/api/documents/{DOCUMENT}");
+	let kept = device.ask(&server, "GET", &address, json!({})).await;
+	assert_eq!(kept.body, "two");
+
+	let server = Server::over(server.store);
+	assert_eq!(device.list(&server).await, json!({ DOCUMENT: second }));
+}
+
+// spec: SYN#documents-in-an-account
+#[tokio::test]
+async fn documents_are_only_for_their_account() {
+	let server = Server::new();
+	let (mut one, mut two) = (Device::new(), Device::new());
+	one.create(&server, &server.code().await).await;
+	two.create(&server, &server.code().await).await;
+	one.put(&server, DOCUMENT, None, "secret").await;
+	let address = format!("/api/documents/{DOCUMENT}");
+	assert_eq!(two.list(&server).await, json!({}));
+	let refused = two.ask(&server, "GET", &address, json!({})).await;
+	assert_eq!(refused.status, StatusCode::NOT_FOUND);
+
+	let nobody = Device::new();
+	let refused = nobody.put(&server, DOCUMENT, None, "x").await;
+	assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+	for address in ["/api/documents", "/api/documents/changes", &address] {
+		let refused = Device::new().ask(&server, "GET", address, json!({})).await;
+		assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+	}
+}
+
+// spec: SYN#fetching
+#[tokio::test]
+async fn devices_are_told_of_changes_until_the_server_stops() {
+	let server = Server::new();
+	let mut device = Device::new();
+	device.create(&server, &server.code().await).await;
+	let cookie = device.cookie.clone().expect("cookie");
+	let request = Request::get("/api/documents/changes").header(header::COOKIE, cookie);
+	let request = request.body(Body::empty()).expect("request");
+	let response = server
+		.routes
+		.clone()
+		.oneshot(request)
+		.await
+		.expect("answer");
+	device.put(&server, DOCUMENT, None, "one").await;
+	server.accounts.close();
+	let told = response
+		.into_body()
+		.collect()
+		.await
+		.expect("an end")
+		.to_bytes();
+	let told = String::from_utf8_lossy(&told);
+	assert!(told.contains("event: ready\ndata: "), "{told}");
+	assert!(told.contains(DOCUMENT), "{told}");
+}

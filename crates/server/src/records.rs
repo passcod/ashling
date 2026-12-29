@@ -1,11 +1,14 @@
 //! What is kept about invites and accounts.
 
 use std::{
+	collections::HashMap,
 	sync::Arc,
 	time::{SystemTime, UNIX_EPOCH},
 };
 
+use axum::body::Bytes;
 use data_encoding::HEXLOWER;
+use futures_util::TryStreamExt as _;
 use object_store::{
 	Error, ObjectStore, ObjectStoreExt as _, PutMode, PutOptions, UpdateVersion, path::Path,
 };
@@ -161,6 +164,62 @@ impl Records {
 		self.replace(&account_path(id), read).await
 	}
 
+	/// The version of every document in an account.
+	pub async fn documents(&self, account: Uuid) -> Result<HashMap<Uuid, String>, Error> {
+		let folder = Path::from_iter(["documents", &account.to_string()]);
+		let mut found = self.0.list(Some(&folder));
+		let mut documents = HashMap::new();
+		while let Some(object) = found.try_next().await? {
+			let id = object.location.filename().and_then(|id| id.parse().ok());
+			if let (Some(id), Some(version)) = (id, object.e_tag) {
+				documents.insert(id, quoted(&version));
+			}
+		}
+		Ok(documents)
+	}
+
+	pub async fn document(
+		&self,
+		account: Uuid,
+		id: Uuid,
+	) -> Result<Option<(String, Bytes)>, Error> {
+		let found = match self.0.get(&document_path(account, id)).await {
+			Ok(found) => found,
+			Err(Error::NotFound { .. }) => return Ok(None),
+			Err(error) => return Err(error),
+		};
+		let version = found.meta.e_tag.clone().ok_or_else(unversioned)?;
+		Ok(Some((quoted(&version), found.bytes().await?)))
+	}
+
+	/// Returns the new version, or nothing if the document isn't at the version it replaces.
+	// spec: SYN#conflicts
+	pub async fn write_document(
+		&self,
+		account: Uuid,
+		id: Uuid,
+		replaces: Option<String>,
+		contents: Bytes,
+	) -> Result<Option<String>, Error> {
+		let mode = replaces.map_or(PutMode::Create, |version| {
+			PutMode::Update(UpdateVersion {
+				e_tag: Some(version),
+				version: None,
+			})
+		});
+		let path = document_path(account, id);
+		match self.0.put_opts(&path, contents.into(), mode.into()).await {
+			Ok(kept) => {
+				let version = kept.e_tag.ok_or_else(unversioned)?;
+				Ok(Some(quoted(&version)))
+			}
+			Err(
+				Error::Precondition { .. } | Error::AlreadyExists { .. } | Error::NotFound { .. },
+			) => Ok(None),
+			Err(error) => Err(error),
+		}
+	}
+
 	async fn read<T: DeserializeOwned>(&self, path: &Path) -> Result<Option<Read<T>>, Error> {
 		let found = match self.0.get(path).await {
 			Ok(found) => found,
@@ -205,6 +264,22 @@ fn unusable(source: serde_json::Error) -> Error {
 		store: "records",
 		source: Box::new(source),
 	}
+}
+
+/// Storage doesn't agree with itself on whether a version comes in quotes.
+fn quoted(version: &str) -> String {
+	format!("\"{}\"", version.trim_matches('"'))
+}
+
+fn unversioned() -> Error {
+	Error::Generic {
+		store: "records",
+		source: "the storage doesn't give versions".into(),
+	}
+}
+
+fn document_path(account: Uuid, id: Uuid) -> Path {
+	Path::from_iter(["documents", &account.to_string(), &id.to_string()])
 }
 
 fn invite_path(hash: &str) -> Path {
