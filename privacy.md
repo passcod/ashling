@@ -49,7 +49,7 @@ To delete your whole account, or to ask for a copy of what is kept about you or 
 
 ## Contact
 
-TO FILL IN: who runs Ashling, and how to reach them.
+Ashling is run by Félix Saparelli: [felix@passcod.name](mailto:felix@passcod.name).
 
 ## Changes
 

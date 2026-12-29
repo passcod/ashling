@@ -42,7 +42,7 @@ Already settled, by the author or by the [design notes](../../../docs/design-not
 
 - A home page and a privacy policy at `/privacy`, readable without an account.
 - Each is a Markdown file in the repository, rendered when the editor is built. The home page is its own file, not the readme.
-- The privacy policy is drafted in `privacy.md`. It isn't served until the author has checked it and filled in who to contact.
+- The privacy policy is drafted in `privacy.md`. It isn't served until the author has checked it.
 - The privacy policy has to say that the server can read documents, and that the operator may search them to help someone recover an account.
 - The home page is at `/` and the editor at `/write/`. The home page's file has only a title and a link to the editor until the author writes it (Q13).
 
