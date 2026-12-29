@@ -342,6 +342,17 @@ select {
   border: 1px dashed currentColor;
 }
 
+.covered {
+  margin: 0 0.1em;
+  padding: 0 0.3em;
+  border-radius: 3px;
+  font:
+    12px/1.6 system-ui,
+    sans-serif;
+  background: color-mix(in oklch, currentColor 12%, transparent);
+  cursor: default;
+}
+
 .hidden-bar {
   display: inline-block;
   height: 0.6em;

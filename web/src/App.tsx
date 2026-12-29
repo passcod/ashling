@@ -10,6 +10,7 @@ import type {
 } from "./pkg/ashling_wasm.js";
 import { createEditor, type Change, type Editor } from "./editor.js";
 import { shownAs } from "./Documents.js";
+import { hidingIn, keepHiding } from "./hiding.js";
 import { createDictation } from "./dictation.js";
 import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
 import { NARROW } from "./narrow.js";
@@ -83,13 +84,24 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
 
   const layerById = createMemo(() => new Map(view().layers.map((l) => [l.id, l])));
   const preview = createMemo(() => !view().editable);
+  const [hiding, setHiding] = createSignal<LayerId[]>(hidingIn(props.session.id()));
+
+  // spec: LST#hiding-classified-text
+  const hide = (layer: LayerId, hidden: boolean) => {
+    const others = hiding().filter((l) => l !== layer);
+    setHiding(hidden ? [...others, layer] : others);
+    refresh();
+    keepHiding(props.library, props.session.id(), hiding()).catch((error: unknown) => {
+      setMessage(error instanceof Error ? error.message : String(error));
+    });
+  };
 
   const refresh = () => {
     const next = props.session.view();
     setView(next);
     // The editor reads layer details through the memos as it redraws, so they must be current.
     flush();
-    editor?.sync(next, !props.session.locked);
+    editor?.sync(next, !props.session.locked, props.session.covered(hiding()));
   };
 
   const act = (action: (core: Core) => Op[]) => {
@@ -175,6 +187,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     setTaking(false);
   };
 
+  /** The layers here whose text is hidden. */
+  const covering = createMemo(() => hiding().filter((l) => layerById().has(l)));
   const selecting = createMemo(() => selection().from !== selection().to);
 
   onSettled(() => {
@@ -189,13 +203,14 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
         setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
         refresh();
       },
+      covered: () => setMessage("There's hidden text there. Show it to change it."),
       undo: () => act((core) => core.undo()),
       redo: () => act((core) => core.redo()),
       selection: (from, to) => setSelection({ from, to }),
       colour,
       describe,
     });
-    editor.sync(view(), !props.session.locked);
+    editor.sync(view(), !props.session.locked, props.session.covered(hiding()));
     props.sync.writing.onLocked = (to) => {
       setLocked(to);
       setTaking(false);
@@ -264,8 +279,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     fileName(shownAs({ title: title(), opening: props.session.opening() }), extension);
 
   // spec: DOC#export
-  const exportText = () => {
-    const text = props.session.export();
+  const exportText = (without: LayerId[]) => {
+    const text = props.session.export(without);
     if (text === undefined) {
       setMessage(REFUSALS.partlyComputable);
       return;
@@ -455,6 +470,16 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                         />
                         marked
                       </label>
+                      <Show when={layer().kind === "classification"}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!hiding().includes(layer().id)}
+                            onChange={(e) => hide(layer().id, !e.currentTarget.checked)}
+                          />
+                          text shown
+                        </label>
+                      </Show>
                       <Show
                         when={
                           layer().kind === "classification" && (layer().floating || layer().active)
@@ -481,9 +506,14 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           <section>
             <h2>Document</h2>
             <div class="files">
-              <button disabled={view().hidden.length > 0} onClick={exportText}>
+              <button disabled={view().hidden.length > 0} onClick={() => exportText([])}>
                 Export text
               </button>
+              <Show when={covering().length > 0}>
+                <button disabled={view().hidden.length > 0} onClick={() => exportText(covering())}>
+                  Export without hidden text
+                </button>
+              </Show>
               <button onClick={saveFile}>Save to file</button>
             </div>
             <Show when={uploaded()}>

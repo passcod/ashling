@@ -1,4 +1,4 @@
-import { Editor, type Op, type View } from "./pkg/ashling_wasm.js";
+import { Editor, type LayerId, type Op, type Span, type View } from "./pkg/ashling_wasm.js";
 import { changes, onlyTab, type Entry, type Library, type Stored, type Synced } from "./library.js";
 
 /** Once this many operations are logged, they're folded into the document's saved state. */
@@ -426,9 +426,15 @@ export class Session {
     return undefined;
   }
 
-  export(): string | undefined {
+  /** What to hide of the text to hide what classification layers cover. */
+  covered(layers: LayerId[]): Span[] {
+    return layers.length > 0 ? this.editor.covered(layers) : [];
+  }
+
+  /** The text, without what the given classification layers cover. */
+  export(without: LayerId[]): string | undefined {
     try {
-      return this.editor.export();
+      return this.editor.exportWithout(without);
     } catch {
       return undefined;
     }

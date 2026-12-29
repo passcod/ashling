@@ -16,7 +16,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
-import type { Boundary, LayerId, Mark, Side, View } from "./pkg/ashling_wasm.js";
+import type { Boundary, LayerId, Mark, Side, Span, View } from "./pkg/ashling_wasm.js";
 
 export interface Change {
   from: number;
@@ -27,6 +27,8 @@ export interface Change {
 export interface Host {
   /** Sends typed changes, in the order to apply them, to the core. */
   changes(changes: Change[], side: Side | undefined): void;
+  /** Says that a change was refused, as it would alter hidden text. */
+  covered(): void;
   undo(): void;
   redo(): void;
   selection(from: number, to: number): void;
@@ -115,6 +117,23 @@ class BoundaryWidget extends WidgetType {
   }
 }
 
+/** Stands for text the author chose to hide. */
+class CoveredWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  override eq(other: CoveredWidget): boolean {
+    return other.text === this.text;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "covered";
+    el.title = `Hidden: ${this.text}`;
+    el.textContent = "⋯";
+    return el;
+  }
+}
+
 /** Shows where a transcript will go. */
 class PlaceWidget extends WidgetType {
   override eq(): boolean {
@@ -128,9 +147,7 @@ class PlaceWidget extends WidgetType {
   }
 }
 
-function boundariesAt(view: View | undefined, pos: number): Boundary[] {
-  return view?.boundaries.filter((b) => b.at === pos) ?? [];
-}
+const cover = (widget: CoveredWidget) => Decoration.replace({ widget, covered: true });
 
 /** The side of the boundary at the cursor where nothing chose one: outside the area. */
 function outside(boundary: Boundary): Side {
@@ -139,7 +156,7 @@ function outside(boundary: Boundary): Side {
 
 export interface Editor {
   /** Shows a view, which can be written in if it's `writable` and the core allows it. */
-  sync(view: View, writable: boolean): void;
+  sync(view: View, writable: boolean, covered: Span[]): void;
   /** Marks where the cursor is, to put something there later. */
   hold(place: string): void;
   /** Where that place now is, if it was marked. */
@@ -156,11 +173,18 @@ export interface Editor {
 export function createEditor(parent: HTMLElement, host: Host): Editor {
   const readOnly = new Compartment();
   let current: View | undefined;
+  /** What is hidden of the text, in order and apart. */
+  let covered: Span[] = [];
   let editable = true;
   const places = new Map<string, number>();
   let insertion: number | undefined;
   /** Whether the author has put the cursor somewhere. */
   let placed = false;
+
+  /** The boundaries to show, which aren't those of hidden text: nothing can go inside it. */
+  const boundaries = (): Boundary[] =>
+    current?.boundaries.filter(({ at }) => !covered.some((c) => c.from <= at && at <= c.to)) ?? [];
+  const boundariesAt = (pos: number) => boundaries().filter((b) => b.at === pos);
 
   // spec: DIC#putting-a-transcript-in-the-document
   const cursor = () => (placed ? cm.state.selection.main.to : cm.state.doc.length);
@@ -188,7 +212,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
       ranges.push(Decoration.widget({ widget: new HiddenWidget(h.size), side: 1 }).range(h.at));
     }
     const at = state.field(slot);
-    for (const b of view.boundaries) {
+    for (const b of boundaries()) {
       // The widget goes on the far side of the cursor from where the cursor sits.
       const side = at && at.pos === b.at ? at.side : outside(b);
       ranges.push(
@@ -197,6 +221,12 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           side: side === "before" ? 1 : -1,
         }).range(b.at),
       );
+    }
+    // spec: LST#hiding-classified-text
+    for (const { from, to } of covered) {
+      const text = state.sliceDoc(from, to).trim();
+      const widget = new CoveredWidget(text.length > 200 ? `${text.slice(0, 200)}…` : text);
+      ranges.push(cover(widget).range(from, to));
     }
     // spec: DIC#putting-a-transcript-in-the-document
     for (const place of new Set(places.values())) {
@@ -216,7 +246,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   const step = (direction: 1 | -1) => (cm: EditorView) => {
     const sel = cm.state.selection.main;
     if (!sel.empty) return false;
-    const here = boundariesAt(current, sel.head);
+    const here = boundariesAt(sel.head);
     if (here.length === 0) return false;
     const side = cm.state.field(slot)?.side ?? outside(here[0]!);
     if (direction === 1 && side === "before") {
@@ -242,6 +272,12 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
       extensions: [
         decorations,
         slot,
+        // The cursor goes over hidden text in one step.
+        EditorView.atomicRanges.of(({ state }) =>
+          state
+            .field(decorations)
+            .update({ filter: (_from, _to, { spec }) => spec["covered"] === true }),
+        ),
         readOnly.of(EditorState.readOnly.of(false)),
         EditorView.lineWrapping,
         EditorView.theme({
@@ -288,12 +324,23 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     }),
     dispatchTransactions(trs, target) {
       for (const tr of trs) {
+        // spec: LST#hiding-classified-text
+        if (tr.docChanged && !tr.annotation(fromCore)) {
+          let touched = false;
+          tr.changes.iterChanges((from, to) => {
+            touched ||= covered.some((c) => from < c.to && to > c.from);
+          });
+          if (touched) {
+            host.covered();
+            continue;
+          }
+        }
         if (tr.annotation(fromCore) === undefined && (tr.selection || tr.docChanged)) placed = true;
         if (!tr.docChanged || tr.annotation(fromCore)) {
           const before = target.state.selection.main.head;
           target.update([tr]);
           const head = target.state.selection.main.head;
-          const here = boundariesAt(current, head);
+          const here = boundariesAt(head);
           if (tr.selection && here.length > 0 && !tr.effects.some((e) => e.is(setSlot))) {
             const side: Side =
               before < head ? "before" : before > head ? "after" : outside(here[0]!);
@@ -316,8 +363,9 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   });
 
   return {
-    sync(view: View, writable: boolean) {
+    sync(view: View, writable: boolean, hide: Span[]) {
       current = view;
+      covered = hide;
       const doc = cm.state.doc.toString();
       const at = insertion;
       insertion = undefined;
