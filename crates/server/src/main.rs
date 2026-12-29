@@ -1,6 +1,6 @@
 use std::{error::Error, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
-use ashling_server::Accounts;
+use ashling_server::{Accounts, Transcriber};
 use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand};
 use object_store::{ObjectStore, RetryConfig, aws::AmazonS3Builder, memory::InMemory};
@@ -10,6 +10,8 @@ use tokio::{
 };
 use tracing::info;
 use webauthn_rs::prelude::{Url, Uuid};
+
+const ELEVENLABS: &str = "https://api.elevenlabs.io";
 
 /// Ashling's server.
 #[derive(Parser)]
@@ -34,6 +36,9 @@ enum Command {
 		/// Keep accounts in memory until the server stops, and make an invite to try them with.
 		#[arg(long, conflicts_with = "bucket")]
 		in_memory: bool,
+		/// The key to ElevenLabs, for transcribing. Without it, recordings can't be transcribed.
+		#[arg(long, env = "ELEVENLABS_API_KEY", hide_env_values = true)]
+		elevenlabs_api_key: Option<String>,
 	},
 	/// List the backups of a document, or restore it as a separate document.
 	Restore {
@@ -93,6 +98,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			editor,
 			storage,
 			in_memory,
+			elevenlabs_api_key,
 		} => {
 			let accounts = if in_memory {
 				let accounts = accounts(Arc::new(InMemory::new()), storage.origin)?;
@@ -101,7 +107,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			} else {
 				storage.accounts()?
 			};
-			serve(listen, editor, accounts).await
+			let transcriber = elevenlabs_api_key
+				.map(|key| Transcriber::new(ELEVENLABS.parse()?, &key))
+				.transpose()?;
+			serve(listen, editor, accounts, transcriber).await
 		}
 		Command::Restore {
 			document,
@@ -134,12 +143,16 @@ async fn serve(
 	listen: SocketAddr,
 	editor: PathBuf,
 	accounts: Option<Accounts>,
+	transcriber: Option<Transcriber>,
 ) -> Result<(), Box<dyn Error>> {
 	if !editor.join("index.html").is_file() {
 		return Err(format!("no built editor in {}", editor.display()).into());
 	}
 	if accounts.is_none() {
 		info!("no bucket given, so there are no accounts");
+	}
+	if transcriber.is_none() {
+		info!("no key to a speech recognition service, so nothing can be transcribed");
 	}
 	if let Some(accounts) = accounts.clone() {
 		tokio::spawn(accounts.keep_up());
@@ -148,17 +161,20 @@ async fn serve(
 	let mut terminated = signal(SignalKind::terminate())?;
 	let listener = TcpListener::bind(listen).await?;
 	info!("listening on http://{}", listener.local_addr()?);
-	axum::serve(listener, ashling_server::routes(&editor, accounts.clone()))
-		.with_graceful_shutdown(async move {
-			tokio::select! {
-				_ = interrupted.recv() => {}
-				_ = terminated.recv() => {}
-			}
-			info!("shutting down");
-			if let Some(accounts) = accounts {
-				accounts.close();
-			}
-		})
-		.await?;
+	axum::serve(
+		listener,
+		ashling_server::routes(&editor, accounts.clone(), transcriber),
+	)
+	.with_graceful_shutdown(async move {
+		tokio::select! {
+			_ = interrupted.recv() => {}
+			_ = terminated.recv() => {}
+		}
+		info!("shutting down");
+		if let Some(accounts) = accounts {
+			accounts.close();
+		}
+	})
+	.await?;
 	Ok(())
 }

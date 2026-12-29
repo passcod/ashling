@@ -1,10 +1,11 @@
 use std::{path::Path, sync::Arc};
 
-use ashling_server::Accounts;
+use ashling_server::{Accounts, Transcriber};
 use axum::{
 	Router,
 	body::Body,
-	http::{Request, StatusCode, header},
+	http::{HeaderMap, Request, StatusCode, header},
+	routing::post,
 };
 use http_body_util::BodyExt;
 use object_store::{ObjectStore, ObjectStoreExt, memory::InMemory, path::Path as Key};
@@ -19,6 +20,7 @@ use passkey_types::{
 };
 use public_suffix::PublicSuffixList;
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
 use tower::ServiceExt;
 use webauthn_rs::prelude::Url;
 
@@ -76,9 +78,25 @@ impl Server {
 		let accounts = Accounts::new(store.clone(), origin).expect("accounts");
 		Self {
 			store,
-			routes: ashling_server::routes(Path::new("nowhere"), Some(accounts.clone())),
+			routes: ashling_server::routes(Path::new("nowhere"), Some(accounts.clone()), None),
 			accounts,
 		}
+	}
+
+	/// A server that has recordings transcribed by `service`.
+	async fn transcribing(service: Router) -> Self {
+		let listener = TcpListener::bind("127.0.0.1:0").await.expect("port");
+		let address = format!("http://{}", listener.local_addr().expect("address"));
+		tokio::spawn(async move { axum::serve(listener, service).await });
+		let address = Url::parse(&address).expect("address");
+		let transcriber = Transcriber::new(address, "the key").expect("transcriber");
+		let mut server = Self::new();
+		server.routes = ashling_server::routes(
+			Path::new("nowhere"),
+			Some(server.accounts.clone()),
+			Some(transcriber),
+		);
+		server
 	}
 
 	async fn code(&self) -> String {
@@ -701,4 +719,89 @@ async fn what_is_written_is_passed_on_before_it_is_uploaded() {
 	assert_eq!(device.live(&server).await, Value::Null);
 	let told = there.told(&server).await;
 	assert!(told.contains("event: written"), "{told}");
+}
+
+const RECORDING: &str = "not really a recording";
+
+async fn transcribe(server: &Server, device: &Device, names: &str) -> Answer {
+	let request = Request::post(format!("/api/transcripts?names={names}"))
+		.header(header::CONTENT_LENGTH, RECORDING.len())
+		.header(header::COOKIE, device.cookie.as_deref().unwrap_or("none=0"));
+	let request = request.body(RECORDING.into()).expect("request");
+	server.send(request).await
+}
+
+/// Answers with what it was asked.
+async fn heard(headers: HeaderMap, form: String) -> String {
+	assert_eq!(headers["xi-api-key"], "the key");
+	json!({ "text": form, "language_code": "eng" }).to_string()
+}
+
+// spec: DIC#transcription
+#[tokio::test]
+async fn recordings_are_transcribed_for_those_signed_in() {
+	let service = Router::new().route("/v1/speech-to-text", post(heard));
+	let server = Server::transcribing(service).await;
+	let mut device = Device::new();
+	assert_eq!(
+		transcribe(&server, &device, "").await.status,
+		StatusCode::UNAUTHORIZED
+	);
+
+	device.create(&server, &server.code().await).await;
+	let answer = transcribe(&server, &device, "Meng%0A%0A+Ba+Sing+Se+%0A").await;
+	assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+	let asked = answer.body["text"].as_str().expect("text");
+	assert!(asked.contains(RECORDING));
+	assert!(!asked.contains("no_verbatim"));
+	assert_eq!(asked.matches("name=\"keyterms\"").count(), 2);
+	assert!(asked.contains("\r\n\r\nBa Sing Se\r\n"));
+	assert_eq!(answer.body.as_object().expect("object").len(), 1);
+
+	for names in [
+		"%5BMeng%5D",
+		"a+b+c+d+e+f",
+		&"x".repeat(51),
+		&"x%0A".repeat(101),
+	] {
+		let answer = transcribe(&server, &device, names).await;
+		assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{names}");
+	}
+}
+
+// spec: DIC#transcription
+#[tokio::test]
+async fn the_author_is_told_why_a_recording_cant_be_transcribed() {
+	for (refusal, status) in [
+		(StatusCode::UNAUTHORIZED, StatusCode::SERVICE_UNAVAILABLE),
+		(StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY),
+		(StatusCode::INTERNAL_SERVER_ERROR, StatusCode::BAD_GATEWAY),
+		(StatusCode::OK, StatusCode::BAD_GATEWAY),
+	] {
+		let service = Router::new().route(
+			"/v1/speech-to-text",
+			post(async move |_: String| (refusal, "{}")),
+		);
+		let server = Server::transcribing(service).await;
+		let mut device = Device::new();
+		device.create(&server, &server.code().await).await;
+		let answer = transcribe(&server, &device, "").await;
+		assert_eq!(answer.status, status, "{refusal}");
+		assert!(!answer.body.as_str().expect("reason").is_empty());
+	}
+}
+
+// spec: DIC#transcription
+#[tokio::test]
+async fn a_recording_too_large_to_transcribe_is_refused() {
+	let server = Server::transcribing(Router::new()).await;
+	let mut device = Device::new();
+	device.create(&server, &server.code().await).await;
+	let request = Request::post("/api/transcripts")
+		.header(header::CONTENT_LENGTH, 1u64 << 30)
+		.header(header::COOKIE, device.cookie.as_deref().expect("cookie"));
+	let answer = server
+		.send(request.body(Body::empty()).expect("request"))
+		.await;
+	assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
 }

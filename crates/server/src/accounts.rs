@@ -30,6 +30,7 @@ use webauthn_rs_proto::ResidentKeyRequirement;
 use crate::{
 	documents::{self, Shelves},
 	records::{Account, Invite, KeptPasskey, KeptSession, Records, hash, now},
+	transcripts::{self, Transcriber},
 	upkeep,
 };
 
@@ -153,7 +154,7 @@ impl Accounts {
 		self.0.shelves.close();
 	}
 
-	pub(crate) fn routes(self) -> Router {
+	pub(crate) fn routes(self, transcriber: Option<Transcriber>) -> Router {
 		Router::new()
 			.route("/account", get(show))
 			.route("/accounts", post(start_creating))
@@ -166,6 +167,7 @@ impl Accounts {
 			.layer(DefaultBodyLimit::max(64 * 1024))
 			.merge(documents::routes())
 			.merge(upkeep::routes())
+			.merge(transcripts::routes(transcriber))
 			.layer(middleware::from_fn_with_state(self.clone(), same_site_only))
 			.with_state(self)
 	}

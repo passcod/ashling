@@ -13,11 +13,13 @@ use tower_http::{
 };
 
 pub use accounts::Accounts;
+pub use transcripts::Transcriber;
 
 mod accounts;
 mod desks;
 mod documents;
 mod records;
+mod transcripts;
 mod upkeep;
 
 const HOME: &str = include_str!("../../../homepage.md");
@@ -27,16 +29,21 @@ const PRIVACY: &str = include_str!("../../../privacy.md");
 /// the text editor writes its own as it goes.
 const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; \
 	style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; \
+	media-src 'self' blob:; \
 	worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; \
 	frame-ancestors 'none'";
 
 /// Everything the server answers. `editor` is the directory holding the built editor.
-/// Without `accounts`, only what works without one.
+/// Without `accounts`, only what works without one. Without `transcriber`, no transcripts.
 // spec: SRV#addresses
-pub fn routes(editor: &Path, accounts: Option<Accounts>) -> Router {
+pub fn routes(
+	editor: &Path,
+	accounts: Option<Accounts>,
+	transcriber: Option<Transcriber>,
+) -> Router {
 	let home = page("Ashling", HOME);
 	let privacy = page("Privacy - Ashling", PRIVACY);
-	let api = accounts.map_or_else(Router::new, Accounts::routes);
+	let api = accounts.map_or_else(Router::new, |accounts| accounts.routes(transcriber));
 	Router::new()
 		.nest("/api", api)
 		.route("/", get(async move || Html(home)))

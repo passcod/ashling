@@ -218,6 +218,7 @@ async fn unfinished_upkeep_is_reported() {
 	let routes = ashling_server::routes(
 		std::path::Path::new("nowhere"),
 		Some(server.accounts.clone()),
+		None,
 	);
 	let status = async || {
 		let request = Request::get("/api/upkeep")
