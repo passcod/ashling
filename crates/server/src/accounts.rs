@@ -120,10 +120,9 @@ impl Accounts {
 	// spec: ACC#invites
 	pub async fn invite(&self) -> Result<String, object_store::Error> {
 		let code = BASE32_NOPAD.encode(&random::<16>()).to_lowercase();
-		self.0
-			.records
-			.create_invite(&hash(&code), &Invite::new())
-			.await?;
+		let hash = hash(&code);
+		self.0.records.create_invite(&hash, &Invite::new()).await?;
+		self.0.records.check_conflicts(&hash).await?;
 		let mut link = self.0.origin.clone();
 		link.set_path("/write/");
 		link.set_fragment(Some(&format!("invite/{code}")));

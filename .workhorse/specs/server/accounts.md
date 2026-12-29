@@ -6,7 +6,7 @@ id: ACC
 
 Applies to who the server recognises, how they come to have an account, and what it keeps about them.
 
-## Accounts
+## Identity
 
 An account MUST be a random identifier and the [passkeys](#passkeys) that sign in to it.
 The server MUST NOT ask for a username, an email address, a password or any other detail about a person.

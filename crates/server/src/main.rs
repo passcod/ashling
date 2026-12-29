@@ -1,8 +1,8 @@
-use std::{error::Error, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{error::Error, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use ashling_server::Accounts;
 use clap::{Args, Parser, Subcommand};
-use object_store::{ObjectStore, aws::AmazonS3Builder, memory::InMemory};
+use object_store::{ObjectStore, RetryConfig, aws::AmazonS3Builder, memory::InMemory};
 use tokio::{
 	net::TcpListener,
 	signal::unix::{SignalKind, signal},
@@ -58,6 +58,12 @@ impl Storage {
 		};
 		let store = AmazonS3Builder::from_env()
 			.with_bucket_name(bucket)
+			// Someone is waiting for the answer, so it's better to say soon that it isn't coming.
+			.with_retry(RetryConfig {
+				max_retries: 3,
+				retry_timeout: Duration::from_secs(10),
+				..RetryConfig::default()
+			})
 			.build()?;
 		accounts(Arc::new(store), self.origin).map(Some)
 	}
@@ -69,7 +75,7 @@ fn accounts(store: Arc<dyn ObjectStore>, origin: Url) -> Result<Accounts, Box<dy
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-	tracing_subscriber::fmt::init();
+	tracing_subscriber::fmt().with_writer(io::stderr).init();
 	match Arguments::parse().command {
 		Command::Serve {
 			listen,

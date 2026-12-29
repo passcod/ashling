@@ -113,7 +113,25 @@ impl Records {
 		Ok(())
 	}
 
-	/// Returns whether it was replaced: it isn't when it changed since it was read.
+	/// Fails unless the storage refuses conflicting changes, which everything here relies on.
+	// spec: ACC#what-is-kept
+	pub async fn check_conflicts(&self, hash: &str) -> Result<(), Error> {
+		let (one, two) = (self.invite(hash).await?, self.invite(hash).await?);
+		if let (Some(mut one), Some(two)) = (one, two) {
+			one.record.created += 1;
+			let first = self.replace_invite(hash, one).await?;
+			let second = self.replace_invite(hash, two).await?;
+			if first.is_some() && second.is_none() {
+				return Ok(());
+			}
+		}
+		Err(Error::Generic {
+			store: "records",
+			source: "the storage doesn't refuse conflicting changes".into(),
+		})
+	}
+
+	/// Returns nothing if it wasn't replaced, because it changed since it was read.
 	pub async fn replace_invite(
 		&self,
 		hash: &str,
