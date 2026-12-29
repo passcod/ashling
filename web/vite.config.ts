@@ -33,6 +33,8 @@ export default defineConfig({
   // Relative, so the build works from any path.
   base: "./",
   plugins: [solid(), listFiles()],
+  // For trying accounts: `just serve --in-memory --origin http://localhost:5173`.
+  server: { proxy: { "/api": "http://localhost:8080" } },
   build: {
     target: "es2023",
     rolldownOptions: {

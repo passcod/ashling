@@ -160,6 +160,57 @@ select {
   cursor: pointer;
 }
 
+.account {
+  overflow: auto;
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.account h2 {
+  font-size: 1rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.account ul {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.account li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.account a {
+  color: inherit;
+}
+
+.account form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.account label {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.account-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
 .spacer {
   flex: 1;
 }

@@ -1,4 +1,6 @@
 import { render } from "@solidjs/web";
+import { AccountPage } from "./AccountPage.js";
+import { standing } from "./account.js";
 import { App } from "./App.js";
 import { Documents } from "./Documents.js";
 import { Library } from "./library.js";
@@ -8,6 +10,9 @@ import { watchForUpdates } from "./UpdateBanner.js";
 import "./styles.css";
 
 const root = document.getElementById("root")!;
+
+/** What comes before the code in the address of an invite. */
+const INVITE = "invite/";
 
 /** Ends what is on the page now. */
 let leave = () => {};
@@ -42,6 +47,12 @@ async function showDocuments(library: Library, signal: AbortSignal, note?: strin
   const entries = await library.list();
   if (signal.aborted) return;
   show(() => <Documents library={library} entries={entries} note={note} open={open} />);
+}
+
+async function showAccount(signal: AbortSignal, invite: string): Promise<void> {
+  const now = await standing();
+  if (signal.aborted) return;
+  show(() => <AccountPage standing={now} invite={invite} />);
 }
 
 async function showDocument(library: Library, id: string, signal: AbortSignal): Promise<void> {
@@ -83,9 +94,13 @@ async function main(): Promise<void> {
     leave = () => {};
     const id = location.hash.slice(1);
     try {
-      await (id ? showDocument(library, id, signal) : showDocuments(library, signal));
+      if (id === "account") await showAccount(signal, "");
+      // spec: ACC#invites
+      else if (id.startsWith(INVITE)) await showAccount(signal, id.slice(INVITE.length));
+      else if (id) await showDocument(library, id, signal);
+      else await showDocuments(library, signal);
     } catch (error) {
-      if (!signal.aborted) say(`Ashling couldn't open the document. ${String(error)}`);
+      if (!signal.aborted) say(`Ashling couldn't open that. ${String(error)}`);
     }
   };
   addEventListener("hashchange", go);

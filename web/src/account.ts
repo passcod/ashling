@@ -1,0 +1,105 @@
+export interface Passkey {
+  id: string;
+  added: number;
+  used: number;
+  /** Whether this browser signed in with it. */
+  here: boolean;
+}
+
+export interface Account {
+  id: string;
+  passkeys: Passkey[];
+}
+
+/** What the server says about this browser, or that it can't be reached or has no accounts. */
+export type Standing = Account | "signed out" | "no accounts" | "unreachable";
+
+interface Started<T> {
+  ceremony: string;
+  options: { publicKey: T };
+}
+
+// So that these are found from wherever the editor is served.
+const API = "../api/";
+
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  return fetch(API + path, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? null : JSON.stringify(body),
+  }).catch(() => {
+    throw new Error("The server can't be reached. Check the connection and try again.");
+  });
+}
+
+/** Asks for something, and throws the server's reason if it refuses. */
+async function ask(method: string, path: string, body?: unknown): Promise<Response> {
+  const response = await send(method, path, body);
+  if (!response.ok) throw new Error((await response.text()) || "The server couldn't do that.");
+  return response;
+}
+
+// spec: ACC#identity
+export async function standing(): Promise<Standing> {
+  let response: Response;
+  try {
+    response = await send("GET", "account");
+  } catch {
+    return "unreachable";
+  }
+  if (response.status === 401) return "signed out";
+  if (response.status === 404) return "no accounts";
+  return response.ok ? ((await response.json()) as Account) : "unreachable";
+}
+
+/** Has the browser make or use a passkey, and gives the server its answer. */
+async function answer<T>(
+  path: string,
+  { ceremony }: Started<T>,
+  passkey: () => Promise<Credential | null>,
+): Promise<Account> {
+  const credential = await passkey().catch((error: unknown) => {
+    const name = error instanceof DOMException ? error.name : "";
+    if (name === "InvalidStateError") {
+      throw new Error("This device already has a passkey for the account.");
+    }
+    if (name === "NotAllowedError") throw new Error("No passkey was given.");
+    throw error;
+  });
+  const response = await ask("POST", `${path}/finish`, { ceremony, credential });
+  return (await response.json()) as Account;
+}
+
+async function makePasskey(path: string, body?: unknown): Promise<Account> {
+  const response = await ask("POST", path, body);
+  const started = (await response.json()) as Started<PublicKeyCredentialCreationOptionsJSON>;
+  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(started.options.publicKey);
+  return answer(path, started, () => navigator.credentials.create({ publicKey }));
+}
+
+// spec: ACC#invites
+export function createAccount(invite: string): Promise<Account> {
+  return makePasskey("accounts", { invite });
+}
+
+// spec: ACC#passkeys
+export function addPasskey(): Promise<Account> {
+  return makePasskey("passkeys");
+}
+
+export async function removePasskey(id: string): Promise<void> {
+  await ask("DELETE", `passkeys/${id}`);
+}
+
+// spec: ACC#passkeys
+export async function signIn(): Promise<Account> {
+  const response = await ask("POST", "session");
+  const started = (await response.json()) as Started<PublicKeyCredentialRequestOptionsJSON>;
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(started.options.publicKey);
+  return answer("session", started, () => navigator.credentials.get({ publicKey }));
+}
+
+// spec: ACC#sessions
+export async function signOut(): Promise<void> {
+  await ask("DELETE", "session");
+}

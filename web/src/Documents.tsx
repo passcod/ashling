@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
+import { standing } from "./account.js";
 import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
 import type { Entry, Library } from "./library.js";
 import { addEmpty, addFile, fileOf } from "./session.js";
@@ -19,6 +20,7 @@ export function Documents(props: {
 }) {
   const [entries, setEntries] = createSignal<Entry[]>(() => props.entries);
   const [message, setMessage] = createSignal<string | undefined>(() => props.note);
+  const [accounts, setAccounts] = createSignal(false);
   let picker: HTMLInputElement | undefined;
 
   const kept = createMemo(() => entries().filter((e) => e.deletedAt === undefined));
@@ -37,6 +39,8 @@ export function Documents(props: {
   };
 
   onSettled(() => {
+    // spec: ACC#identity
+    void standing().then((now) => setAccounts(now !== "no accounts" && now !== "unreachable"));
     // Other tabs may have changed documents while this one was out of sight.
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
@@ -72,8 +76,17 @@ export function Documents(props: {
       <header class="bar">
         <h1>Ashling</h1>
         <span class="spacer" />
-        <button onClick={() => picker?.click()}>Load from file</button>
-        <button onClick={start}>New document</button>
+        <Show when={accounts()}>
+          <a class="back" href="#account">
+            Account
+          </a>
+        </Show>
+        <button onClick={() => picker?.click()}>
+          Load<span class="wide"> from file</span>
+        </button>
+        <button onClick={start}>
+          New<span class="wide"> document</span>
+        </button>
         <input
           ref={(el) => (picker = el)}
           type="file"
