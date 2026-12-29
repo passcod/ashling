@@ -102,7 +102,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 1. The editor works offline, without accounts. Done.
 2. The core stays fast on long documents, and a document can be saved as its state. Done.
 3. Several documents in the browser, whole documents saved to and loaded from files. Done.
-4. The server, deployed to Fly.io and serving the editor. Built; it deploys once the app and its token exist.
+4. The server, deployed to Fly.io and serving the editor. The app, its token and the domain are set up, so every push to main deploys it.
 5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts.
 6. Uploading, following along, taking over and conflicts.
 
