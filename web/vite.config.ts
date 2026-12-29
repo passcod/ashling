@@ -30,7 +30,7 @@ function listFiles(): Plugin {
 }
 
 export default defineConfig({
-  // Relative, so the build works from any path, such as a GitHub Pages project site.
+  // Relative, so the build works from any path.
   base: "./",
   plugins: [solid(), listFiles()],
   build: {
