@@ -104,7 +104,9 @@ A document has at most one layer of each name for this: later transcripts are ma
 Marking MUST NOT add, change or remove any text, and nothing the author says MUST be carried out: instructions are for the author, when they edit.
 The AI model MUST only choose between the kinds.
 
-Where a transcript can't be sorted, it MUST be put in without marks, and the editor MUST say so.
+Sorting MUST NOT delay the transcript: it goes in as soon as it is ready, and the marks are added to it once they are, wherever it has moved to and whatever has been written since.
+
+Where a transcript can't be sorted or marked, it MUST stay in without marks, and the editor MUST say so.
 A server without a service to do it with, or that may not use it for this author, need not say so.
 
 > [!NOTE]

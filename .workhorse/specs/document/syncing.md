@@ -33,7 +33,7 @@ A fetched version that can't be read in full MUST NOT replace anything.
 
 While connected, at most one place can write in a document at a time: the first to change it, until it closes the document, goes out of view or loses its connection.
 Having a document open MUST NOT by itself stop another place from writing in it.
-A place is one tab of one browser.
+A place is one tab of one browser, and reloading the page MUST NOT make it another.
 
 Everywhere else that has the document open MUST follow along: it MUST show each change within about a second of it being made, MUST NOT let the document be changed, and MUST say why.
 Following MUST NOT depend on the changes being [uploaded](#uploading), and what is followed MUST NOT count as uploaded.
