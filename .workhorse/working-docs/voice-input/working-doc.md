@@ -1,0 +1,75 @@
+---
+status: draft
+---
+
+# Voice input
+
+Finding out which speech recognition to use, and what may tidy its output, before designing voice input itself.
+The aims come from the [design notes](../../../docs/design-notes.md): the recording is kept whatever happens to the processing, the raw transcript is kept, and tidying is separate layers that only take away or mark, with nothing written by AI.
+
+## Findings so far
+
+### Recognition: ElevenLabs
+
+From three synthetic clips (one clean New Zealand voice, 20 to 30 seconds each), of which two could be transcribed before the key's credit limit was reached.
+Synthetic speech is far easier than a person at an ordinary microphone, so this says what the service can do, not how accurate it will be.
+
+- Scribe v3, given the whole recording, kept every "um", "uh", repeated word and false start. It answered in under a second.
+- Invented names came out wrong without help: "Tamsyn Orrowe" as "Tamsin Oro", "Kethrin's" as "Catherine's", "Aelwyn" as "Eilwen". Given the names as hints, all were right. The hints are where the author's vocabulary would go.
+- Each word comes with its times and a probability. Wrong names had some of the lowest probabilities (0.39 for "Oro", 0.78 for "Eilwen"), but "Tamsin" got 0.99, so a low probability is a useful sign and a high one proves nothing.
+- Spoken punctuation is written out as words ("full stop", "new paragraph", "open quote"), sometimes with the real punctuation as well: `Open quote, "Come in," comma, close quote`. Turning it into punctuation is ours to do.
+- It punctuates and adds quotation marks to dialogue by itself. That is the recogniser's reading and not the author's words.
+
+Its own option for leaving out fillers and false starts isn't suitable as it stands.
+It removed the fillers and repeats, but also changed `"I... I don't know," she said` to `"I don't know,"`: a hesitation the character was meant to have.
+It returns only the tidied text, so nothing shows what went or how sure it was.
+It left "were lit. No, wait. The Vashti lanterns were dark", which is a real correction by the author.
+
+Not tried: live recognition (Scribe v3 Live). It works over a WebSocket, which the development environment's network doesn't allow, so it can only be tried from the deployed server.
+Live sessions can be resumed within 10 minutes of a dropped connection, and vocabulary can be changed during one.
+
+ElevenLabs keeps what it is sent by default, and only enterprise customers can turn that off.
+A transcript can be deleted through its API, which doesn't say what happens to the audio.
+
+### Recognition: others
+
+From each company's own documentation and price list; none tried.
+Prices are US dollars per hour of audio, paid as used.
+
+| Provider | Live | Whole recording | Keeps fillers and false starts |
+| --- | --- | --- | --- |
+| ElevenLabs Scribe v3 | 0.22 | 0.20, plus 0.05 with vocabulary | Yes, seen |
+| AssemblyAI 3.7 | 0.30 or 0.45 | 0.21 | Fillers, repeats, stutters and false starts, for whole recordings |
+| Deepgram Nova-3 | 0.29 | 0.26 | A fixed list of fillers, when asked |
+| Speechmatics | Not checked | Not checked | Marks each filler as one, which would suit a layer |
+| Soniox | 0.12 | 0.10 | Not checked |
+
+At these prices the cost hardly separates them.
+AssemblyAI uses some customers' files for training unless they opt out.
+
+### Tidying: Copilot decision models
+
+They answer yes or no, pick one of several options, or rate on a scale, each with a probability, about one piece of text.
+They can't write text, which suits the rule that AI doesn't write here, and the probability is what allows leaving things alone when unsure.
+
+- Not tried: they need a GitHub token from a Copilot user, and can't be reached from the development environment.
+- The token can be a fine-grained personal access token owned by a personal account, with the "Copilot Requests" permission.
+- The only documented way in is GitHub's SDK, which exists for Rust and runs a copy of the Copilot runtime. That took about 275 MB of disk with the Node version, and about 55 MB more memory when idle. The server has 256 MB of memory, so it might fit, and its image would grow a lot.
+- The SDK marks them as experimental.
+- Using one person's Copilot for other people's documents may not be allowed; the terms haven't been read.
+
+## Approach being considered
+
+1. Recognise the whole recording verbatim, with vocabulary.
+2. Find candidates by rule, without AI: "um" and "uh", a word or phrase said twice, spoken punctuation, long pauses.
+3. Ask a decision model only about the doubtful ones: is this repeat a stumble, or meant (dialogue, emphasis)? Is this "comma" punctuation, or the word? Is this sentence prose, or a note to self?
+4. Make each kind a layer of its own, leaving out what is unsure.
+
+The rules alone would handle most fillers, which also gives a mode with no AI after recognition.
+
+## Open questions
+
+- [ ] **Q1. The author's recording.** How do the options do on a real reading at an ordinary microphone?
+- [ ] **Q2. Which other providers to try.** Each needs its own account and key. AssemblyAI and Speechmatics look the most different from ElevenLabs in ways that matter here.
+- [ ] **Q3. Retention.** Is it acceptable that ElevenLabs keeps recordings and transcripts? [privacy.md](../../../privacy.md) has to name every company that receives audio or text before the app sends it any.
+- [ ] **Q4. Decision models for other people.** May the server use one person's Copilot for everyone's documents, or would each author connect their own?
