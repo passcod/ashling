@@ -14,7 +14,8 @@ Clearing the browser's data for this site deletes them.
 The server keeps:
 
 - your documents, including their titles, layers and edit history, so also text you have since deleted from them
-- the public keys of your passkeys, and a random identifier for your account
+- the public keys of your passkeys, when each was added and last used, and a random identifier for your account
+- when and with which passkey you signed in, for each browser that is signed in
 - which invite the account was created with
 
 It does not ask for your name, your email address or a password.
@@ -40,6 +41,7 @@ They may do so outside the country you live in.
 ## Tracking
 
 There are no advertisements, analytics or tracking.
+The only cookie is the one that keeps you signed in.
 
 ## Deleting
 
