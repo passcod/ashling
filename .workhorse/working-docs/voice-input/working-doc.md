@@ -36,10 +36,10 @@ A transcript can be deleted through its API, which doesn't say what happens to t
 Twelve minutes at an ordinary microphone: a scene of 890 words read out, with 640 more words of asides, corrections and instructions added while reading, as when writing.
 The recording and its text aren't kept in this repository.
 
-- With names as hints, Scribe v3 differed from the written text in about ten places, besides spelling and numerals: around 1%. For four or five of those a second model heard the word that was written, or heard something different again, so they are probably mishearings. The rest may be how it was read out.
-- Without hints, two place and person names were wrong, one of them every time. With hints every name was right, including the one the author spelt out letter by letter.
+- With names as hints, Scribe v3 differed from the written text in about ten places, besides spelling and numerals: around 1%. For four of those an older model heard what was written, and for two more it heard something different again, so those six are probably mishearings. The rest may be how it was read out.
+- Without hints, a place was wrong every time and two people's names were wrong once each. With hints every name was right, including the one the author spelt out letter by letter.
 - The probabilities did not find the mistakes: "fine" for "foreign" had 0.95, and "it" for "he'd" had 1.00. Of 21 words under 0.8, most were right.
-- Comparing two recognisers did find some: Scribe v2 made more mistakes overall, but had "foreign", "he'd" and "instant" right where v3 didn't. Where they disagree is worth showing to the author.
+- Comparing two recognisers did find some: Scribe v2 made more mistakes overall, but had "foreign", "he'd", "instant" and "more" right where v3 didn't. Where they disagree is worth showing to the author.
 - Spelling is American ("recognize", "center"). Giving the New Zealand spellings as hints made no difference, so this needs a step of ours, from a word list and without AI.
 - Numbers are written as numerals ("50") unless asked for as words, which worked.
 - There were 43 "um" and "uh", 11 words said twice in a row, and 31 pauses of a second and a half or more. The longest was 4.6 seconds. Many of the pauses fell in the middle of a sentence, so a pause can't end anything.
