@@ -98,12 +98,3 @@ jobs:
         env:
           FLY_APP: ${{ vars.FLY_APP }}
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      # Once only: deploying updates a machine where it is, so the one in Sydney has to be replaced.
-      - name: Move to Singapore
-        run: |
-          flyctl scale count 1 --region sin --app "$FLY_APP" --yes
-          flyctl scale count 0 --region syd --app "$FLY_APP" --yes
-          flyctl machine list --app "$FLY_APP"
-        env:
-          FLY_APP: ${{ vars.FLY_APP }}
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
