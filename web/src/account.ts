@@ -24,13 +24,17 @@ interface Started<T> {
 // So that these are found from wherever the editor is served.
 const API = "../api/";
 
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
-  return fetch(API + path, {
+async function reach(path: string, request: RequestInit): Promise<Response> {
+  return fetch(API + path, request).catch(() => {
+    throw new Error("The server can't be reached. Check the connection and try again.");
+  });
+}
+
+function send(method: string, path: string, body?: unknown): Promise<Response> {
+  return reach(path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? null : JSON.stringify(body),
-  }).catch(() => {
-    throw new Error("The server can't be reached. Check the connection and try again.");
   });
 }
 
@@ -109,4 +113,19 @@ export async function signIn(): Promise<Account> {
 // spec: ACC#sessions
 export async function signOut(): Promise<void> {
   await ask("DELETE", "session");
+}
+
+// spec: DIC#transcription
+/** Has a recording transcribed, expecting the names given one to a line. */
+export async function transcribe(recording: Blob, names: string): Promise<string> {
+  const path = `transcripts?${new URLSearchParams({ names })}`;
+  const response = await reach(path, { method: "POST", body: recording });
+  if (response.status === 401) throw new Error("Sign in to your account to transcribe recordings.");
+  if (response.status === 404) throw new Error("This server can't transcribe recordings.");
+  if (!response.ok) {
+    throw new Error((await response.text()) || "The recording couldn't be transcribed.");
+  }
+  const { text } = (await response.json()) as { text: string };
+  if (text.trim() === "") throw new Error("No words were heard in that recording.");
+  return text;
 }

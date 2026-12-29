@@ -55,6 +55,13 @@ impl Editor {
 		Document::replay(&log).map(Self::from).map_err(refused)
 	}
 
+	/// Makes a document from what was heard in a recording.
+	pub fn dictated(transcript: &str, now: f64) -> Result<Editor, JsValue> {
+		Document::dictated(transcript, now as u64)
+			.map(Self::from)
+			.map_err(refused)
+	}
+
 	/// The document's whole state, checked to restore the same document.
 	pub fn save(&self) -> Result<String, JsError> {
 		self.doc.save().map_err(JsError::from)

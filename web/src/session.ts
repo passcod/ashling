@@ -152,6 +152,19 @@ export async function addFile(library: Library, file: string): Promise<string> {
   }
 }
 
+// spec: DIC#document-from-a-transcript
+/** Adds a document made from a transcript. Returns its identifier. */
+export async function addDictated(library: Library, transcript: string): Promise<string> {
+  const editor = Editor.dictated(transcript, Date.now());
+  try {
+    const entry = newEntry("", openingOf(editor.view().text));
+    await library.add(entry, editor.save());
+    return entry.id;
+  } finally {
+    editor.free();
+  }
+}
+
 /** Fills in the opening words of the document moved in from an earlier version, if any. */
 export async function describeAdopted(library: Library): Promise<void> {
   const stored = library.adopted && (await library.load(library.adopted));

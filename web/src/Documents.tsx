@@ -111,6 +111,9 @@ export function Documents(props: {
             Account
           </a>
         </Show>
+        <a class="back" href="#recordings">
+          Recordings
+        </a>
         <button onClick={() => picker?.click()}>
           Load<span class="wide"> from file</span>
         </button>

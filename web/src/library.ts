@@ -1,3 +1,4 @@
+import { finished, request } from "./database.js";
 import type { Op } from "./pkg/ashling_wasm.js";
 
 const DATABASE = "ashling";
@@ -54,20 +55,6 @@ export interface Stored {
   log: Op[];
   /** The place in the log after its last operation. */
   next: number;
-}
-
-function request<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.addEventListener("success", () => resolve(req.result));
-    req.addEventListener("error", () => reject(req.error));
-  });
-}
-
-function finished(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.addEventListener("complete", () => resolve());
-    transaction.addEventListener("abort", () => reject(transaction.error));
-  });
 }
 
 function wholeLog(id: string): IDBKeyRange {

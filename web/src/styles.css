@@ -155,6 +155,55 @@ select {
   background: light-dark(#fff4d6, #3a3220);
 }
 
+.documents li a.note {
+  flex: none;
+  font-weight: normal;
+}
+
+.documents audio {
+  flex-basis: 100%;
+  margin-top: 0.5rem;
+}
+
+.recordings .names {
+  display: block;
+  margin: 1rem 0;
+}
+
+.recordings textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.4em;
+  font: inherit;
+  line-height: 1.4;
+  color: inherit;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  resize: vertical;
+}
+
+.recordings .recording {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0;
+  font-weight: 600;
+}
+
+.recordings [role="timer"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.recordings .light {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #d22;
+}
+
 .documents .edited {
   color: var(--muted);
   font-size: 0.85rem;
@@ -520,7 +569,9 @@ select {
 
   /* At 16px and up, mobile browsers don't zoom in when a field takes focus. */
   input,
-  select {
+  select,
+  textarea,
+  .recordings textarea {
     font-size: 16px;
   }
 }
