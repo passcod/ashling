@@ -3,6 +3,7 @@
 
 pub use crate::{
 	atoms::AtomId,
+	dictation::{Aside, AsideKind, sentences},
 	document::{Branch, BranchId, Document, ForkOrigin, Refusal, State},
 	edit::Side,
 	layer::{Kind, LayerId, RevertRecord},

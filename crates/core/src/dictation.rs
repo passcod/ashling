@@ -2,21 +2,96 @@
 
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
 	document::{Document, Refusal},
-	layer::Kind,
+	layer::{Kind, LayerId},
 	op::Op,
 };
 
+/// What an author says while dictating that isn't the text.
+// spec: DIC#what-isnt-the-text
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum AsideKind {
+	Note,
+	Instruction,
+	Marker,
+	Spelling,
+	Correction,
+	Retake,
+}
+
+impl AsideKind {
+	/// The name of the layer it's marked in.
+	fn layer(self) -> &'static str {
+		match self {
+			Self::Note => "Notes",
+			Self::Instruction | Self::Marker | Self::Spelling => "Instructions",
+			Self::Correction | Self::Retake => "Retakes",
+		}
+	}
+}
+
+/// A sentence of a transcript that isn't the text, by character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Aside {
+	pub from: usize,
+	pub to: usize,
+	pub kind: AsideKind,
+}
+
+/// The sentences of a transcript, by character, without the space between them.
+// spec: DIC#what-isnt-the-text
+pub fn sentences(transcript: &str) -> Vec<Range<usize>> {
+	let chars: Vec<char> = transcript.chars().collect();
+	let mut sentences = Vec::new();
+	let mut start = None;
+	for (i, &c) in chars.iter().enumerate() {
+		if c.is_whitespace() {
+			continue;
+		}
+		let first = *start.get_or_insert(i);
+		let apart = chars.get(i + 1).is_none_or(|c| c.is_whitespace());
+		let mut end = chars[first..=i]
+			.iter()
+			.rev()
+			.skip_while(|c| matches!(c, '"' | '”' | '\'' | '’' | ')'));
+		// Trailing off isn't the end of one.
+		let trails = end.clone().take(2).filter(|&&c| c == '.').count() == 2;
+		if apart && !trails && end.next().is_some_and(|&c| matches!(c, '.' | '?' | '!')) {
+			sentences.push(first..i + 1);
+			start = None;
+		}
+	}
+	if let Some(first) = start {
+		let spare = chars.iter().rev().take_while(|c| c.is_whitespace()).count();
+		sentences.push(first..chars.len() - spare);
+	}
+	sentences
+}
+
 impl Document {
-	/// Puts a transcript in the text at `at`, tidied in a layer above it. Returns the operations
-	/// to log.
+	/// Puts a transcript in the text at `at`, tidied in a layer above it, and with what isn't
+	/// the text marked. `marks` are in order and apart. Returns the operations to log.
 	// spec: DIC#putting-a-transcript-in-the-document
-	pub fn dictate(&mut self, at: usize, transcript: &str, now: u64) -> Result<Vec<Op>, Refusal> {
+	pub fn dictate(
+		&mut self,
+		at: usize,
+		transcript: &str,
+		marks: &[Aside],
+		now: u64,
+	) -> Result<Vec<Op>, Refusal> {
 		if !self.is_editable() {
 			return Err(Refusal::NotEditable);
 		}
-		let transcript = transcript.trim();
+		let whole = transcript;
+		let transcript = whole.trim();
+		let trimmed = whole.chars().take_while(|c| c.is_whitespace()).count();
+		let length = transcript.chars().count();
 		if transcript.is_empty() {
 			return Err(Refusal::Empty);
 		}
@@ -40,6 +115,8 @@ impl Document {
 			finished_layer("Transcript", now),
 			change(at..at, spoken, now),
 		];
+		// Before anything is left out, so that they move with the text.
+		ops.extend(self.mark_asides(start, trimmed, length, marks, now));
 		let fillers = without_fillers(transcript);
 		if !fillers.is_empty() {
 			ops.push(finished_layer("Fillers", now));
@@ -48,6 +125,71 @@ impl Document {
 			}
 		}
 		self.run(ops)
+	}
+
+	// spec: DIC#what-isnt-the-text
+	fn mark_asides(
+		&self,
+		start: usize,
+		trimmed: usize,
+		length: usize,
+		marks: &[Aside],
+		now: u64,
+	) -> Vec<Op> {
+		let mut areas: Vec<(&str, Range<usize>)> = Vec::new();
+		let mut last = None;
+		for mark in marks {
+			let name = mark.kind.layer();
+			let from = mark.from.saturating_sub(trimmed).min(length);
+			let to = mark.to.saturating_sub(trimmed).min(length);
+			if from >= to {
+				continue;
+			}
+			match areas.last_mut() {
+				// Next to each other, with nothing but the space between sentences.
+				Some((before, area)) if *before == name && last == Some(mark.from) => {
+					area.end = to;
+				}
+				_ => areas.push((name, from..to)),
+			}
+			last = Some(mark.to + 1);
+		}
+
+		let mut ops = Vec::new();
+		// The transcript's own layer is the next.
+		let mut next = self.layers.len() as u32 + 1;
+		let mut started: Vec<(&str, LayerId)> = Vec::new();
+		for (name, area) in areas {
+			let known = started.iter().find(|(n, _)| *n == name).map(|(_, l)| *l);
+			let here = || {
+				self.stack().iter().copied().find(|&l| {
+					let layer = self.layer(l);
+					layer.content.is_floating() && layer.name.as_deref() == Some(name)
+				})
+			};
+			let layer = known.or_else(here).unwrap_or_else(|| {
+				ops.push(Op::NewLayer {
+					kind: Kind::Classification,
+					floating: true,
+					name: Some(name.to_owned()),
+					at: now,
+					finished: false,
+				});
+				next += 1;
+				LayerId(next - 1)
+			});
+			if known.is_none() {
+				started.push((name, layer));
+			}
+			ops.push(Op::Declare {
+				from: start + area.start,
+				to: start + area.end,
+				layer: Some(layer),
+				output: None,
+				at: now,
+			});
+		}
+		ops
 	}
 }
 
@@ -171,7 +313,7 @@ mod tests {
 
 	fn dictated(transcript: &str) -> Document {
 		let mut doc = Document::new();
-		doc.dictate(0, transcript, 1).expect("dictated");
+		doc.dictate(0, transcript, &[], 1).expect("dictated");
 		doc
 	}
 
@@ -235,7 +377,7 @@ mod tests {
 		assert_eq!(doc.undo_edit(), Err(Refusal::NothingToUndo));
 		doc.change_state(fillers, false, false).expect("unapplied");
 		assert_eq!(doc.view().text, transcript);
-		assert_eq!(doc.dictate(0, "No.", 3), Err(Refusal::NotEditable));
+		assert_eq!(doc.dictate(0, "No.", &[], 3), Err(Refusal::NotEditable));
 
 		let saved = doc.save().expect("saved");
 		assert_eq!(Document::restore(&saved).as_ref(), Ok(&doc));
@@ -262,7 +404,9 @@ mod tests {
 		] {
 			let mut doc = Document::new();
 			doc.type_change(0, 0, text, 1, None).expect("typed");
-			let ops = doc.dictate(at, "It was, um, cold.\n", 2).expect("dictated");
+			let ops = doc
+				.dictate(at, "It was, um, cold.\n", &[], 2)
+				.expect("dictated");
 			assert_eq!(doc.view().text, written);
 			assert_eq!(doc.stack().len(), 3);
 
@@ -279,6 +423,99 @@ mod tests {
 	#[test]
 	fn a_transcript_without_fillers_has_no_layer_for_them() {
 		assert_eq!(dictated("It was cold.").stack().len(), 1);
+	}
+
+	// spec: DIC#what-isnt-the-text
+	#[test]
+	fn sentences_end_at_a_mark_and_not_where_one_trails_off() {
+		let text = " \"No?\" he said. Well... um, no! \"Go.\" At 3.5 or so";
+		let chars: Vec<char> = text.chars().collect();
+		let found: Vec<String> = sentences(text)
+			.into_iter()
+			.map(|s| chars[s].iter().collect())
+			.collect();
+		let expected = [
+			"\"No?\"",
+			"he said.",
+			"Well... um, no!",
+			"\"Go.\"",
+			"At 3.5 or so",
+		];
+		assert_eq!(found, expected);
+	}
+
+	fn marked(doc: &mut Document, at: usize, spoken: &[(&str, Option<AsideKind>)]) {
+		let transcript: Vec<_> = spoken.iter().map(|(s, _)| *s).collect();
+		let transcript = transcript.join(" ");
+		let marks: Vec<Aside> = sentences(&transcript)
+			.into_iter()
+			.zip(spoken)
+			.filter_map(|(s, (_, kind))| {
+				kind.map(|kind| Aside {
+					from: s.start,
+					to: s.end,
+					kind,
+				})
+			})
+			.collect();
+		let ops = doc.dictate(at, &transcript, &marks, 1).expect("dictated");
+		assert!(!ops.is_empty());
+	}
+
+	fn areas(doc: &Document) -> Vec<(String, Vec<String>)> {
+		let layers = doc.view().layers;
+		let floating = layers.into_iter().filter(|l| l.floating);
+		floating
+			.map(|l| (l.label, l.areas.into_iter().map(|a| a.input).collect()))
+			.collect()
+	}
+
+	// spec: DIC#what-isnt-the-text
+	#[test]
+	fn asides_are_marked_in_layers_the_whole_document_shares() {
+		let mut doc = Document::new();
+		marked(
+			&mut doc,
+			0,
+			&[
+				("Um, he left.", None),
+				("Uh, is that right?", Some(AsideKind::Note)),
+				("Check, um, later.", Some(AsideKind::Note)),
+				("New paragraph.", Some(AsideKind::Instruction)),
+				("She stayed.", None),
+				("That's M E N G.", Some(AsideKind::Spelling)),
+			],
+		);
+		let text =
+			"He left. Is that right? Check later. New paragraph. She stayed. That's M E N G.";
+		assert_eq!(doc.view().text, text);
+		let notes = "Is that right? Check later.".to_owned();
+		let instructions = vec!["New paragraph.".to_owned(), "That's M E N G.".to_owned()];
+		assert_eq!(
+			areas(&doc),
+			[
+				("Notes".to_owned(), vec![notes.clone()]),
+				("Instructions".to_owned(), instructions.clone()),
+			]
+		);
+
+		let end = text.chars().count();
+		marked(
+			&mut doc,
+			end,
+			&[
+				("Hmm, no.", Some(AsideKind::Note)),
+				("He, he left.", Some(AsideKind::Retake)),
+			],
+		);
+		assert_eq!(
+			areas(&doc),
+			[
+				("Notes".to_owned(), vec![notes, "Hmm, no.".to_owned()]),
+				("Instructions".to_owned(), instructions),
+				("Retakes".to_owned(), vec!["He, he left.".to_owned()]),
+			]
+		);
 	}
 
 	proptest! {

@@ -3,13 +3,15 @@
 //! Offsets cross the boundary in UTF-16 code units, as the browser counts them; the core counts
 //! characters.
 
-use ashling_core::{Document, Kind, LayerId, Op, Refusal, Side, View};
+use ashling_core::{Aside, Document, Kind, LayerId, Op, Refusal, Side, View};
 use serde::{Serialize, de::DeserializeOwned};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 
 /// Operations to append to the document's log.
 type Ops = Vec<Ts<Op>>;
+/// What in a transcript isn't meant for the text.
+type Asides = Vec<Ts<Aside>>;
 
 #[wasm_bindgen]
 pub struct Editor {
@@ -132,9 +134,19 @@ impl Editor {
 		ops(self.doc.type_change(from, to, text, now as u64, side))
 	}
 
-	pub fn dictate(&mut self, at: usize, transcript: &str, now: f64) -> Result<Ops, JsValue> {
+	pub fn dictate(
+		&mut self,
+		at: usize,
+		transcript: &str,
+		marks: Asides,
+		now: f64,
+	) -> Result<Ops, JsValue> {
+		let marks = marks
+			.iter()
+			.map(from_js)
+			.collect::<Result<Vec<Aside>, _>>()?;
 		let at = self.chars(at);
-		ops(self.doc.dictate(at, transcript, now as u64))
+		ops(self.doc.dictate(at, transcript, &marks, now as u64))
 	}
 
 	pub fn declare(
