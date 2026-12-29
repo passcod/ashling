@@ -105,8 +105,10 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 2. The core stays fast on long documents, and a document can be saved as its state. Done.
 3. Several documents in the browser, whole documents saved to and loaded from files. Done.
 4. The server, deployed to Fly.io and serving the editor. The app, its token and the domain are set up, so every push to main deploys it. Done.
-5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts. Built and [specified](../../specs/server/accounts.md); they appear once a bucket is attached.
-6. Uploading, following along, taking over and conflicts.
+5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts. Built and [specified](../../specs/server/accounts.md). Done.
+6. Uploading, fetching and conflicts, as [specified](../../specs/document/syncing.md). Done.
+7. One device writing at a time: following along as it's written, and taking over. Until then, writing in the same document on two devices at once is a conflict.
+8. Daily backups, and removing deleted documents after 30 days even if no device opens the editor.
 
 ## Open questions
 

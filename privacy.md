@@ -19,7 +19,8 @@ The server keeps:
 - which invite the account was created with
 
 It does not ask for your name, your email address or a password.
-Your browser also keeps a copy of the documents you have opened, so that you can work offline.
+Each browser you sign in with also keeps a copy of all your documents, so that you can work offline.
+The copy stays there when you sign out.
 
 ## Who can read your documents
 
