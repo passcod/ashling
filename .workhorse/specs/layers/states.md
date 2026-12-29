@@ -25,6 +25,15 @@ Every [area](../overview.md#area) of a layer MUST follow its layer's state.
 
 A classification layer has only its markings setting, shown or hidden, since classifying never changes text.
 
+## Hiding classified text
+
+The author MUST be able to hide the text a classification layer covers, for example to read only the story in a document full of notes, and to show it again.
+This is a setting of the view and not of the layer: it MUST NOT change the document, and MUST NOT be uploaded with it.
+The editor MUST remember it for each document, in that browser.
+
+Hidden text MUST be replaced by a small indicator, along with a space or empty line that would be left over without it.
+While text is hidden, the author MUST be able to write around it, and an edit that would change or remove it MUST be refused, saying why.
+
 ## Initial states
 
 A new transformation layer MUST start in state 3, applied with its markings hidden.

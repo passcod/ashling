@@ -39,8 +39,9 @@ The author MUST be able to select a range and declare a classification area ther
 
 ## Cursor at a floating boundary
 
-Where a boundary of a floating classification area falls at the cursor and that layer's markings are shown, the author MUST be able to place the cursor on either side of the boundary.
+Where a boundary of a floating classification area falls at the cursor and that layer's markings and text are shown, the author MUST be able to place the cursor on either side of the boundary.
 Text inserted with the cursor inside the boundary MUST become part of the floating area, and text inserted outside it MUST NOT.
+Text inserted next to [hidden text](../layers/states.md#hiding-classified-text) MUST NOT become part of it.
 
 ## Undo and redo
 

@@ -49,6 +49,7 @@ When a newer version of the editor is ready, it MUST tell the author, and MUST N
 
 The author MUST be able to export the active [branch](../overview.md#branch)'s [projection](../overview.md#projection) as plain text.
 Export MUST use each layer's current effect, and MUST NOT depend on whether any layer's markings are shown.
+While some text is [hidden](../layers/states.md#hiding-classified-text), export MUST still include it unless the author chooses to leave it out, which they MUST be able to do.
 Export MUST NOT be available while the projection is only partly [computable](../overview.md#computable).
 
 ## Document files
