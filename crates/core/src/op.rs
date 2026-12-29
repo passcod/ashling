@@ -31,6 +31,15 @@ pub enum Op {
 		at: u64,
 		side: Option<Side>,
 	},
+	/// A change that puts in text classified where it was copied from, and so doesn't take on the
+	/// classifications of what it replaces.
+	Paste {
+		from: usize,
+		to: usize,
+		text: String,
+		at: u64,
+		side: Option<Side>,
+	},
 	/// A change to a finished layer, which may have others above it.
 	Extend {
 		layer: LayerId,
@@ -84,6 +93,13 @@ impl Document {
 				at,
 				side,
 			} => self.replace(*from, *to, text, *at, *side),
+			Op::Paste {
+				from,
+				to,
+				text,
+				at,
+				side,
+			} => self.put(*from, *to, text, *at, *side),
 			Op::Extend {
 				layer,
 				from,
@@ -146,7 +162,7 @@ impl Document {
 		}
 	}
 
-	fn transformation_layer_first(&self, now: u64, typed: bool, op: Op) -> Vec<Op> {
+	pub(crate) fn transformation_layer_first(&self, now: u64, typed: bool, op: Op) -> Vec<Op> {
 		let mut ops = Vec::with_capacity(2);
 		// spec: EDT#typing
 		if self.is_editable() && self.needs_new_layer(now, typed) {

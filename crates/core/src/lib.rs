@@ -3,6 +3,7 @@
 
 pub use crate::{
 	atoms::AtomId,
+	classified::Classified,
 	dictation::{Aside, AsideKind, sentences},
 	document::{Branch, BranchId, Document, ForkOrigin, Refusal, State},
 	edit::Side,
@@ -13,6 +14,7 @@ pub use crate::{
 };
 
 mod atoms;
+mod classified;
 mod dictation;
 mod document;
 mod edit;

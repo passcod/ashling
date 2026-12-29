@@ -1,4 +1,4 @@
-use ashling_core::{Document, Kind, Side};
+use ashling_core::{Classified, Document, Kind, Side};
 use proptest::prelude::*;
 
 use crate::START;
@@ -17,6 +17,13 @@ enum Action {
 		len: usize,
 		output: Option<String>,
 		floating: bool,
+	},
+	Paste {
+		at: usize,
+		del: usize,
+		text: String,
+		classified: (usize, usize),
+		label: String,
 	},
 	NewLayer {
 		kind: Kind,
@@ -46,6 +53,8 @@ fn action() -> impl Strategy<Value = Action> {
 	prop_oneof![
 		6 => (any::<usize>(), 0..4usize, "[a-c \n]{0,4}", side, prop_oneof![Just(1u64), Just(4_000_000)])
 			.prop_map(|(at, del, text, side, wait)| Action::Type { at, del, text, side, wait }),
+		2 => (any::<usize>(), 0..6usize, "[a-c \n]{0,6}", (0..6usize, 0..8usize), "[NM]")
+			.prop_map(|(at, del, text, classified, label)| Action::Paste { at, del, text, classified, label }),
 		2 => (any::<usize>(), 1..5usize, proptest::option::of("[x-z]{0,3}"), any::<bool>())
 			.prop_map(|(at, len, output, floating)| Action::Declare { at, len, output, floating }),
 		1 => prop_oneof![
@@ -80,6 +89,23 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 			let from = at % (len + 1);
 			let to = (from + del).min(len);
 			doc.type_change(from, to, text, *now, *side)
+		}
+		Action::Paste {
+			at,
+			del,
+			text,
+			classified: (start, end),
+			label,
+		} => {
+			let from = at % (len + 1);
+			let to = (from + del).min(len);
+			let classified = Classified {
+				layer: None,
+				label: label.clone(),
+				from: *start,
+				to: *end,
+			};
+			doc.paste(from, to, text, vec![classified], *now, None)
 		}
 		Action::Declare {
 			at,

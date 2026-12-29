@@ -129,7 +129,22 @@ impl Document {
 	) -> Result<(), Refusal> {
 		self.require_editable()?;
 		let active = self.active_transformation()?;
-		self.replace_in(active, from, to, text, at, side)
+		self.replace_in(active, from, to, text, at, side, false)
+	}
+
+	/// The same with text that is classified apart from what it replaces.
+	// spec: EDT#copying-and-pasting
+	pub(crate) fn put(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		at: u64,
+		side: Option<Side>,
+	) -> Result<(), Refusal> {
+		self.require_editable()?;
+		let active = self.active_transformation()?;
+		self.replace_in(active, from, to, text, at, side, true)
 	}
 
 	/// The same in a layer the editor finished, wherever it is in the stack.
@@ -149,9 +164,13 @@ impl Document {
 		if !self.layer(layer).finished {
 			return Err(Refusal::NotActive);
 		}
-		self.replace_in(layer, from, to, text, at, None)
+		self.replace_in(layer, from, to, text, at, None, false)
 	}
 
+	#[expect(
+		clippy::too_many_arguments,
+		reason = "each says something else of the change"
+	)]
 	fn replace_in(
 		&mut self,
 		target: LayerId,
@@ -160,6 +179,7 @@ impl Document {
 		text: &str,
 		at: u64,
 		side: Option<Side>,
+		apart: bool,
 	) -> Result<(), Refusal> {
 		let ctx = self.ctx(true);
 		let t = ctx.index_of(target).expect("in the stack");
@@ -211,7 +231,7 @@ impl Document {
 		drop(ctx);
 
 		let created = self.atoms.insert(slot, text);
-		let floating = self.adjust_floating(&floating, from, to, slot, &created, side);
+		let floating = self.adjust_floating(&floating, from, to, slot, &created, side, apart);
 		let edit = Edit {
 			at,
 			removed,
@@ -228,6 +248,10 @@ impl Document {
 
 	/// Keeps floating classification areas on the text they mark across an edit beneath them.
 	// spec: STK#floating-classification-layers
+	#[expect(
+		clippy::too_many_arguments,
+		reason = "each says something else of the change"
+	)]
 	fn adjust_floating(
 		&mut self,
 		before: &[FloatingBefore],
@@ -236,6 +260,7 @@ impl Document {
 		slot: usize,
 		created: &[AtomId],
 		side: Option<Side>,
+		apart: bool,
 	) -> Vec<FloatingChange> {
 		let k = created.len();
 		let mut changes: Vec<FloatingChange> = Vec::new();
@@ -247,6 +272,10 @@ impl Document {
 				match (k, all) {
 					(0, true) => Want::Remove,
 					(0, false) => Want::Keep,
+					// spec: EDT#copying-and-pasting
+					(_, true) if apart => Want::Remove,
+					_ if apart && f.from >= from => Want::Outside { start: true },
+					_ if apart && f.to <= to => Want::Outside { start: false },
 					_ => Want::Inside,
 				}
 			} else if k == 0 || f.from == f.to {
@@ -565,11 +594,27 @@ impl Document {
 			} else {
 				(&change.after, &change.before)
 			};
-			if let Content::Floating { areas } = &mut self.layer_mut(change.layer).content
-				&& areas == from
-			{
-				*areas = to.clone();
+			let Content::Floating { areas } = &self.layer(change.layer).content else {
+				continue;
+			};
+			let gone = |b: &Bounds| from.contains(b) && !to.contains(b);
+			// What was classified over since is part of something else now.
+			if !from.iter().all(|b| !gone(b) || areas.contains(b)) {
+				continue;
 			}
+			// spec: EDT#undo-and-redo
+			let mut restored: Vec<Bounds> = areas.iter().copied().filter(|b| !gone(b)).collect();
+			for b in to.iter().filter(|b| !from.contains(b)) {
+				let (start, end) = (self.atoms.index(b.start), self.atoms.index(b.end));
+				let covered = restored
+					.iter()
+					.any(|r| self.atoms.index(r.start) <= start && self.atoms.index(r.end) >= end);
+				if !covered {
+					restored.push(*b);
+				}
+			}
+			restored.sort_by_key(|b| self.atoms.index(b.start));
+			self.layer_mut(change.layer).content = Content::Floating { areas: restored };
 		}
 		Ok(())
 	}

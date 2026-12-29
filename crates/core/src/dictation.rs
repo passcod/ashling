@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
 	atoms::AtomId,
+	classified::Classified,
 	document::{Document, Refusal},
 	layer::{Content, Kind, LayerId},
 	op::Op,
@@ -199,47 +200,16 @@ impl Document {
 			last = Some(mark.to + 1);
 		}
 
-		let mut ops = Vec::new();
-		let mut next = self.layers.len() as u32;
-		let mut started: Vec<(&str, LayerId)> = Vec::new();
-		for (name, area) in areas {
-			let (from, to) = (places[area.start].0, places[area.end - 1].1);
-			if from == to {
-				continue;
-			}
-			let known = started.iter().find(|(n, _)| *n == name).map(|(_, l)| *l);
-			let kept = || {
-				self.stack().iter().copied().find(|&l| {
-					let layer = self.layer(l);
-					layer.content.is_floating() && layer.name.as_deref() == Some(name)
-				})
-			};
-			let layer = known.or_else(kept).unwrap_or_else(|| {
-				ops.push(Op::NewLayer {
-					kind: Kind::Classification,
-					floating: true,
-					name: Some(name.to_owned()),
-					at: now,
-					finished: false,
-				});
-				next += 1;
-				LayerId(next - 1)
-			});
-			if known.is_none() {
-				started.push((name, layer));
-			}
-			ops.push(Op::Declare {
-				from,
-				to,
-				layer: Some(layer),
-				output: None,
-				at: now,
-			});
-		}
-		if ops.is_empty() {
-			return Ok(ops);
-		}
-		self.run(ops)
+		let areas = areas
+			.into_iter()
+			.map(|(name, area)| Classified {
+				layer: None,
+				label: name.to_owned(),
+				from: places[area.start].0,
+				to: places[area.end - 1].1,
+			})
+			.collect();
+		self.classify(areas, now)
 	}
 
 	/// How much of the text is before each character of the latest place a transcript says this, and

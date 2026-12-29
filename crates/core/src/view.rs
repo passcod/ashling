@@ -92,6 +92,11 @@ pub struct AreaView {
 
 impl Document {
 	pub fn view(&self) -> View {
+		self.projected(false)
+	}
+
+	/// The view, where `marked` shows the markings of every layer.
+	pub(crate) fn projected(&self, marked: bool) -> View {
 		let ctx = self.ctx(false);
 		let all = self.ctx(true);
 		let order = self.atoms.order();
@@ -147,7 +152,7 @@ impl Document {
 		let mut layers = Vec::new();
 		let active = ctx.active();
 		for (i, layer) in ctx.layers.iter().enumerate() {
-			let shown = ctx.shown[i];
+			let shown = marked || ctx.shown[i];
 			let mut areas = Vec::new();
 			let mut mark = |area: usize, (from, to): (usize, usize)| {
 				marks.push(Mark {
