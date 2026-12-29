@@ -12,6 +12,7 @@ pub use crate::{
 };
 
 mod atoms;
+mod dictation;
 mod document;
 mod edit;
 mod fork;
