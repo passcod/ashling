@@ -42,6 +42,7 @@ Already settled, by the author or by the [design notes](../../../docs/design-not
 
 - A home page and a privacy policy at `/privacy`, readable without an account.
 - Each is a Markdown file in the repository, rendered when the editor is built. The home page is its own file, not the readme.
+- The privacy policy is drafted in `privacy.md`. It isn't served until the author has checked it and filled in who to contact.
 - The privacy policy has to say that the server can read documents, and that the operator may search them to help someone recover an account.
 - The home page is at `/` and the editor at `/write/`. The home page's file has only a title and a link to the editor until the author writes it (Q13).
 
@@ -55,8 +56,9 @@ Already settled, by the author or by the [design notes](../../../docs/design-not
 
 ### Hosting
 
+- In Singapore, the closest region to New Zealand outside the US that Fly.io is keeping: it closes Sydney by the end of March 2027.
 - Fly.io, in the author's existing organisation, on its legacy plan: up to three shared-cpu-1x 256 MB machines within the free allowance. One machine is enough, stopping when idle.
-- At `ashling.passcod.nz`. The server serves the editor as well, so there is one origin, and GitHub Pages is retired once documents have been moved.
+- At `ashling.passcod.nz`. The server serves the editor as well, so there is one origin. GitHub Pages, where it was published before, is retired.
 - GitHub Actions deploys main, with a deploy token limited to the one app, held as a secret in a GitHub environment that only main can use.
 - The server is Rust, on an async stack that holds long-lived streaming connections well, since voice will be relayed through it to keep provider keys out of the browser.
 
@@ -94,7 +96,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 ### Things to watch
 
 - Passkeys are tied to the domain they're made on, so the domain has to be settled before the first one is made.
-- The browser's storage is tied to its site too, so a document written on GitHub Pages is not visible from the new domain. Saving a whole document, layers and all, to a file and loading it elsewhere would carry it over, and serves as a backup.
+- The browser's storage is tied to its site too, so moving to another domain would leave documents behind. Saving a whole document, layers and all, to a file and loading it elsewhere carries it over, and serves as a backup.
 - On Linux, Chrome can use a phone's passkey by scanning a code; Firefox can't, and needs a security key or a password manager that holds passkeys.
 
 ### Order of work
@@ -102,7 +104,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 1. The editor works offline, without accounts. Done.
 2. The core stays fast on long documents, and a document can be saved as its state. Done.
 3. Several documents in the browser, whole documents saved to and loaded from files. Done.
-4. The server, deployed to Fly.io and serving the editor. The app, its token and the domain are set up, so every push to main deploys it.
+4. The server, deployed to Fly.io and serving the editor. The app, its token and the domain are set up, so every push to main deploys it. Done.
 5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts.
 6. Uploading, following along, taking over and conflicts.
 
