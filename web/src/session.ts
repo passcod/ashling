@@ -1,4 +1,11 @@
-import { Editor, type LayerId, type Op, type Span, type View } from "./pkg/ashling_wasm.js";
+import {
+  type Classified,
+  Editor,
+  type LayerId,
+  type Op,
+  type Span,
+  type View,
+} from "./pkg/ashling_wasm.js";
 import { changes, onlyTab, type Entry, type Library, type Stored, type Synced } from "./library.js";
 
 /** Once this many operations are logged, they're folded into the document's saved state. */
@@ -429,6 +436,11 @@ export class Session {
   /** The layer of the transcript put in last. */
   transcriptLayer(): LayerId | undefined {
     return this.editor.transcriptLayer();
+  }
+
+  /** What floating layers cover of a range of the text, with offsets in that range. */
+  classified(from: number, to: number): Classified[] {
+    return this.editor.classified(from, to);
   }
 
   /** What to hide of the text to hide what classification layers cover. */

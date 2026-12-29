@@ -16,7 +16,8 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
-import type { Boundary, LayerId, Mark, Side, Span, View } from "./pkg/ashling_wasm.js";
+import { CLIPPING, pack, unpack } from "./clipboard.js";
+import type { Boundary, Classified, LayerId, Mark, Side, Span, View } from "./pkg/ashling_wasm.js";
 
 export interface Change {
   from: number;
@@ -25,8 +26,15 @@ export interface Change {
 }
 
 export interface Host {
-  /** Sends typed changes, in the order to apply them, to the core. */
-  changes(changes: Change[], side: Side | undefined): void;
+  /** Identifies the document. */
+  document: string;
+  /** What floating layers cover of a range of the text, with offsets in that range. */
+  classified(from: number, to: number): Classified[];
+  /**
+   * Sends typed changes, in the order to apply them, to the core. For pasted text there is only
+   * one, with what is `classified` of it.
+   */
+  changes(changes: Change[], side: Side | undefined, classified?: Classified[]): void;
   /** Says that a change was refused, as it would alter hidden text. */
   covered(): void;
   undo(): void;
@@ -43,6 +51,8 @@ interface Slot {
 }
 
 const fromCore = Annotation.define<boolean>();
+/** What is classified of the text a change puts in. */
+const pasted = Annotation.define<Classified[]>();
 const setDecorations = StateEffect.define<DecorationSet>();
 const setSlot = StateEffect.define<Slot | null>();
 
@@ -284,6 +294,42 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     return true;
   };
 
+  // spec: EDT#copying-and-pasting
+  const copy = (event: ClipboardEvent, cm: EditorView): boolean => {
+    const { from, to, empty } = cm.state.selection.main;
+    if (empty || !event.clipboardData) return false;
+    const text = cm.state.sliceDoc(from, to);
+    const classified = host.classified(from, to);
+    if (classified.length === 0) return false;
+    event.clipboardData.clearData();
+    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData(CLIPPING, pack(host.document, { text, classified }));
+    event.preventDefault();
+    return true;
+  };
+
+  const cut = (event: ClipboardEvent, cm: EditorView): boolean => {
+    if (!copy(event, cm)) return false;
+    if (!cm.state.readOnly) {
+      cm.dispatch(cm.state.replaceSelection(""), { scrollIntoView: true, userEvent: "delete.cut" });
+    }
+    return true;
+  };
+
+  // spec: EDT#copying-and-pasting
+  const paste = (event: ClipboardEvent, cm: EditorView): boolean => {
+    const packed = event.clipboardData?.getData(CLIPPING);
+    const clipping = packed && unpack(host.document, packed);
+    if (!clipping || cm.state.readOnly) return false;
+    event.preventDefault();
+    cm.dispatch(cm.state.replaceSelection(clipping.text), {
+      annotations: pasted.of(clipping.classified),
+      scrollIntoView: true,
+      userEvent: "input.paste",
+    });
+    return true;
+  };
+
   const cm = new EditorView({
     parent,
     state: EditorState.create({
@@ -299,6 +345,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         ),
         readOnly.of(EditorState.readOnly.of(false)),
         EditorView.lineWrapping,
+        EditorView.domEventHandlers({ copy, cut, paste }),
         EditorView.theme({
           ".cm-scroller": { fontFamily: "Georgia, serif", fontSize: "17px", lineHeight: "1.7" },
         }),
@@ -376,7 +423,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         const side = at && changes.some((c) => c.from === at.pos) ? at.side : undefined;
         // Applied here at once, then reconciled with the core's projection.
         target.update([tr]);
-        host.changes(changes.toReversed(), side);
+        host.changes(changes.toReversed(), side, tr.annotation(pasted));
       }
     },
   });

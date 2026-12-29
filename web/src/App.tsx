@@ -196,12 +196,18 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
 
   onSettled(() => {
     editor = createEditor(host!, {
-      changes(changes: Change[], side) {
+      document: props.session.id(),
+      classified: (from, to) => props.session.classified(from, to),
+      changes(changes: Change[], side, classified) {
         const now = Date.now();
         let refusal: string | undefined;
         for (const c of changes) {
           refusal =
-            props.session.run((core) => core.change(c.from, c.to, c.text, now, side)) ?? refusal;
+            props.session.run((core) =>
+              classified
+                ? core.paste(c.from, c.to, c.text, classified, now, side)
+                : core.change(c.from, c.to, c.text, now, side),
+            ) ?? refusal;
         }
         setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
         refresh();

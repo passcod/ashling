@@ -3,7 +3,7 @@
 //! Offsets cross the boundary in UTF-16 code units, as the browser counts them; the core counts
 //! characters.
 
-use ashling_core::{Aside, Document, Kind, LayerId, Op, Refusal, Side, Span, View};
+use ashling_core::{Aside, Classified, Document, Kind, LayerId, Op, Refusal, Side, Span, View};
 use serde::{Serialize, de::DeserializeOwned};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -109,6 +109,17 @@ impl Editor {
 	}
 }
 
+/// Offsets in UTF-16 code units as offsets in characters.
+fn chars_in(text: &str, unit: usize) -> usize {
+	let mut units = 0;
+	let before = text.chars().take_while(|c| {
+		let within = units < unit;
+		units += c.len_utf16();
+		within
+	});
+	before.count()
+}
+
 impl Editor {
 	fn projection(&mut self) -> View {
 		let mut view = self.doc.view();
@@ -151,6 +162,49 @@ impl Editor {
 		let side = opt(side)?;
 		let (from, to) = (self.chars(from), self.chars(to));
 		ops(self.doc.type_change(from, to, text, now as u64, side))
+	}
+
+	/// What floating layers cover of a range of the last view, with offsets in that range.
+	pub fn classified(&self, from: usize, to: usize) -> Result<Vec<Ts<Classified>>, JsValue> {
+		let start = self.chars(from);
+		let classified = self.doc.classified(start, self.chars(to));
+		let units = |at: usize| self.units[start + at] - self.units[start];
+		classified
+			.into_iter()
+			.map(|c| {
+				to_js(&Classified {
+					from: units(c.from),
+					to: units(c.to),
+					..c
+				})
+			})
+			.collect()
+	}
+
+	/// Changes the text as `change` does, and classifies parts of what it puts in.
+	pub fn paste(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		classified: Vec<Ts<Classified>>,
+		now: f64,
+		side: Option<Ts<Side>>,
+	) -> Result<Ops, JsValue> {
+		let side = opt(side)?;
+		let (from, to) = (self.chars(from), self.chars(to));
+		let classified = classified
+			.iter()
+			.map(|c| {
+				let c = from_js(c)?;
+				Ok(Classified {
+					from: chars_in(text, c.from),
+					to: chars_in(text, c.to),
+					..c
+				})
+			})
+			.collect::<Result<Vec<_>, JsValue>>()?;
+		ops(self.doc.paste(from, to, text, classified, now as u64, side))
 	}
 
 	pub fn dictate(
