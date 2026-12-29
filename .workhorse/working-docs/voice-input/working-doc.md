@@ -36,10 +36,10 @@ A transcript can be deleted through its API, which doesn't say what happens to t
 Twelve minutes at an ordinary microphone: a scene of 890 words read out, with 640 more words of asides, corrections and instructions added while reading, as when writing.
 The recording and its text aren't kept in this repository.
 
-- With names as hints, Scribe v3 differed from the written text in about ten places, besides spelling and numerals: around 1%. For four of those an older model heard what was written, and for two more it heard something different again, so those six are probably mishearings. The rest may be how it was read out.
+- With names as hints, Scribe v3 misheard nine places in the 890 words, or 1%, besides spelling and numerals. The author checked against the recording.
 - Without hints, a place was wrong every time and two people's names were wrong once each. With hints every name was right, including the one the author spelt out letter by letter.
-- The probabilities did not find the mistakes: "fine" for "foreign" had 0.95, and "it" for "he'd" had 1.00. Of 21 words under 0.8, most were right.
-- Comparing two recognisers did find some: Scribe v2 made more mistakes overall, but had "foreign", "he'd", "instant" and "more" right where v3 didn't. Where they disagree is worth showing to the author.
+- The probabilities did not find most mistakes: "fine" for "foreign" had 0.95, and "it" for "he'd" had 1.00. Of 21 words under 0.8, most were right.
+- Comparing two recognisers did find some: Scribe v2 made more mistakes overall, but had "foreign", "he'd", "instant" and "more" right where v3 didn't. Where they disagree is worth showing to the author, though three of the nine were misheard the same way by both.
 - Spelling is American ("recognize", "center"). Giving the New Zealand spellings as hints made no difference, so this needs a step of ours, from a word list and without AI.
 - Numbers are written as numerals ("50") unless asked for as words, which worked.
 - There were 43 "um" and "uh", 11 words said twice in a row, and 31 pauses of a second and a half or more. The longest was 4.6 seconds. Many of the pauses fell in the middle of a sentence, so a pause can't end anything.
@@ -56,11 +56,20 @@ Prose and commentary aren't enough. The recording had:
 | Retake | The same phrase said again | Only one kept |
 | Correction | "cleaned. Or clean" | The later wording kept |
 | Spelling | A name, then its letters | Left out, and the name added to the vocabulary |
-| Instruction | "let's parenthesise that clause", "we'll trail off here, ellipsis" | Left out, and carried out on nearby text |
-| Marker | "back to dialogue", "this is" and a character's name | Left out, and may settle what follows |
+| Instruction | "let's parenthesise that clause", "we'll trail off here, ellipsis" | Kept and marked, for the author to act on while editing |
+| Marker | "back to dialogue", "this is" and a character's name | Kept and marked; may settle what follows |
 | Note | Thoughts about the story, from one sentence to two minutes | Kept, apart from the text |
 
 Notes hold most of the fillers, where they matter least.
+
+### Tidying by rule
+
+Tried on the transcript of the recording, plus one synthetic clip for more repeats.
+
+- "Um" and "uh" need nothing more than a word list.
+- "Like" was a filler wherever the recogniser put a comma after it, and not elsewhere, in all 18 clear cases. That is one speaker and one recording.
+- A word said twice in a row is not enough by itself: four of the twelve repeats within a sentence were meant, three in dialogue and one for emphasis. This is where a decision model could help.
+- No rule tells the other kinds of speech apart, which is the larger use for a decision model.
 
 ### Recognition: others
 
@@ -104,5 +113,5 @@ The rules alone would handle most fillers, which also gives a mode with no AI af
 - [ ] **Q2. Which other providers to try.** Each needs its own account and key. AssemblyAI and Speechmatics look the most different from ElevenLabs in ways that matter here.
 - [ ] **Q3. Retention.** Is it acceptable that ElevenLabs keeps recordings and transcripts? [privacy.md](../../../privacy.md) has to name every company that receives audio or text before the app sends it any.
 - [ ] **Q4. Decision models for other people.** May the server use one person's Copilot for everyone's documents, or would each author connect their own?
-- [ ] **Q5. Instructions.** Should spoken instructions be carried out, or only marked for the author to act on? Carrying them out changes text the author has already said.
-- [ ] **Q6. Notes.** Where do spoken notes go: a classification layer over text that stays in place, or somewhere beside the text?
+- [x] **Q5. Instructions.** Should spoken instructions be carried out, or only marked for the author to act on? Only marked: they are the author's instructions to themselves for when they edit.
+- [x] **Q6. Notes.** Where do spoken notes go: a classification layer over text that stays in place, or somewhere beside the text? In the document, as layers like everything else, until use shows otherwise.
