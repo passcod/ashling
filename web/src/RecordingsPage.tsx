@@ -268,7 +268,7 @@ export function RecordingsPage(props: {
                     Play
                   </button>
                   <button class="quiet" onClick={() => save(recording())}>
-                    Save to file
+                    Save<span class="wide"> to file</span>
                   </button>
                   <button
                     class="quiet"
