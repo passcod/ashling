@@ -34,7 +34,10 @@ A signed-in author can add more passkeys to their account.
 A signed-in author can remove a passkey, which MUST also sign out everywhere it was used to sign in.
 The last passkey of an account MUST NOT be removable.
 
-The editor lists an account's passkeys with when each was added and last used, and says which one was used to sign in on this device.
+A signed-in author can name each passkey, and change or clear its name, of up to 100 characters.
+A name is only for telling passkeys apart, and need not be unique.
+
+The editor lists an account's passkeys by name, with when each was added and last used, and says which one was used to sign in on this device.
 
 ## Sessions
 
@@ -53,7 +56,7 @@ Each is a JSON object with a `version` of 1, and dates are in milliseconds since
 | --- | --- |
 | `version` | the version of the form |
 | `created` | when the account was created |
-| `passkeys` | for each passkey, its public `key`, when it was `added` and when it was last `used` |
+| `passkeys` | for each passkey, its public `key`, its `name` if it has one, when it was `added` and when it was last `used` |
 | `sessions` | for each session, the `hash` of its secret, the identifier of the `passkey` that began it, and when it `began` |
 
 | invite field | content |

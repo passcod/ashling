@@ -328,6 +328,39 @@ async fn removing_a_passkey_signs_out_where_it_was_used() {
 
 // spec: ACC#passkeys
 #[tokio::test]
+async fn passkeys_can_be_named_and_renamed() {
+	let server = Server::new();
+	let mut device = Device::new();
+	let created = device.create(&server, &server.code().await).await;
+	assert_eq!(created.body["passkeys"][0]["name"], "");
+	let id = created.body["passkeys"][0]["id"].as_str().expect("id");
+	let address = format!("/api/passkeys/{id}");
+	for (name, kept) in [(" Laptop ", "Laptop"), ("Tāwhiri", "Tāwhiri"), ("", "")] {
+		let renamed = device
+			.ask(&server, "PATCH", &address, json!({ "name": name }))
+			.await;
+		assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+		let account = device.account(&server).await;
+		assert_eq!(account.body["passkeys"][0]["name"], kept);
+	}
+	for (address, name, status) in [
+		(address.as_str(), "ā".repeat(100), StatusCode::OK),
+		(address.as_str(), "ā".repeat(101), StatusCode::BAD_REQUEST),
+		("/api/passkeys/other", "x".into(), StatusCode::NOT_FOUND),
+	] {
+		let answer = device
+			.ask(&server, "PATCH", address, json!({ "name": name }))
+			.await;
+		assert_eq!(answer.status, status);
+	}
+	let stranger = Device::new()
+		.ask(&server, "PATCH", &address, json!({ "name": "mine" }))
+		.await;
+	assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+}
+
+// spec: ACC#passkeys
+#[tokio::test]
 async fn an_answer_works_once_and_only_for_what_it_answers() {
 	let server = Server::new();
 	let mut device = Device::new();

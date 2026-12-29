@@ -12,7 +12,7 @@ use axum::{
 	http::{HeaderName, StatusCode, header},
 	middleware::{self, Next},
 	response::{IntoResponse, Response},
-	routing::{delete, get, post},
+	routing::{get, patch, post},
 };
 use axum_extra::extract::CookieJar;
 use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
@@ -33,6 +33,8 @@ const SESSION: Duration = Duration::from_secs(180 * 24 * 60 * 60);
 const CEREMONY: Duration = Duration::from_secs(5 * 60);
 /// Enough for anyone real, and little enough memory if someone asks for far too many.
 const MOST_CEREMONIES: usize = 10_000;
+/// The most characters in a passkey's name.
+const LONGEST_NAME: usize = 100;
 /// How many times to try a change again when something else changed the account meanwhile.
 const TRIES: usize = 5;
 
@@ -138,7 +140,7 @@ impl Accounts {
 			.route("/session/finish", post(finish_signing_in))
 			.route("/passkeys", post(start_adding))
 			.route("/passkeys/finish", post(finish_adding))
-			.route("/passkeys/{id}", delete(remove))
+			.route("/passkeys/{id}", patch(rename).delete(remove))
 			.layer(DefaultBodyLimit::max(64 * 1024))
 			.layer(middleware::from_fn_with_state(self.clone(), same_site_only))
 			.with_state(self)
@@ -288,7 +290,7 @@ fn secret() -> String {
 	BASE64URL_NOPAD.encode(&random::<32>())
 }
 
-fn name(passkey: &Passkey) -> String {
+fn identifier(passkey: &Passkey) -> String {
 	BASE64URL_NOPAD.encode(passkey.cred_id())
 }
 
@@ -301,6 +303,7 @@ struct Shown {
 #[derive(Serialize)]
 struct ShownPasskey {
 	id: String,
+	name: String,
 	added: u64,
 	used: u64,
 	here: bool,
@@ -315,10 +318,11 @@ fn shown(session: &Session, account: &Account) -> Result<Json<Shown>, Refused> {
 			.passkeys
 			.iter()
 			.map(|passkey| {
-				let id = name(&passkey.key);
+				let id = identifier(&passkey.key);
 				ShownPasskey {
 					here: id == *here,
 					id,
+					name: passkey.name.clone(),
 					added: passkey.added,
 					used: passkey.used,
 				}
@@ -411,7 +415,7 @@ async fn finish_creating(
 		.0
 		.webauthn
 		.finish_passkey_registration(&finished.credential, &state)?;
-	let passkey = name(&key);
+	let passkey = identifier(&key);
 	let mut account = Account::new(key);
 	let session = Session::begin(id, &mut account, &passkey);
 
@@ -479,8 +483,8 @@ async fn finish_signing_in(
 				.ok_or(NO_ACCOUNT)?;
 			passkey.key.update_credential(&result);
 			passkey.used = now();
-			let name = name(&passkey.key);
-			Ok(Session::begin(id, account, &name))
+			let passkey = identifier(&passkey.key);
+			Ok(Session::begin(id, account, &passkey))
 		})
 		.await?;
 	Ok((session.cookie(), shown(&session, &account)?))
@@ -548,6 +552,39 @@ async fn finish_adding(
 	shown(&session, &account)
 }
 
+#[derive(Deserialize)]
+struct Renamed {
+	name: String,
+}
+
+// spec: ACC#passkeys
+async fn rename(
+	State(accounts): State<Accounts>,
+	jar: CookieJar,
+	Path(id): Path<String>,
+	Json(Renamed { name }): Json<Renamed>,
+) -> Result<Json<Shown>, Refused> {
+	let name = name.trim();
+	if name.chars().count() > LONGEST_NAME {
+		return Err(Refused(StatusCode::BAD_REQUEST, "That name is too long."));
+	}
+	let session = Session::from(&jar).ok_or(SIGNED_OUT)?;
+	let (account, ()) = accounts
+		.change(session.account, SIGNED_OUT, |account| {
+			session.kept(account)?;
+			let mut passkeys = account.passkeys.iter_mut();
+			let passkey = passkeys.find(|kept| identifier(&kept.key) == id);
+			let passkey = passkey.ok_or(Refused(
+				StatusCode::NOT_FOUND,
+				"That passkey was already removed.",
+			))?;
+			name.clone_into(&mut passkey.name);
+			Ok(())
+		})
+		.await?;
+	shown(&session, &account)
+}
+
 // spec: ACC#passkeys
 async fn remove(
 	State(accounts): State<Accounts>,
@@ -558,13 +595,17 @@ async fn remove(
 	accounts
 		.change(session.account, SIGNED_OUT, |account| {
 			session.kept(account)?;
-			if account.passkeys.iter().all(|kept| name(&kept.key) == id) {
+			if account
+				.passkeys
+				.iter()
+				.all(|kept| identifier(&kept.key) == id)
+			{
 				return Err(Refused(
 					StatusCode::CONFLICT,
 					"An account's last passkey can't be removed.",
 				));
 			}
-			account.passkeys.retain(|kept| name(&kept.key) != id);
+			account.passkeys.retain(|kept| identifier(&kept.key) != id);
 			account.sessions.retain(|kept| kept.passkey != id);
 			Ok(())
 		})

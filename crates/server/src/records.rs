@@ -57,6 +57,8 @@ impl Account {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeptPasskey {
 	pub key: Passkey,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub name: String,
 	pub added: u64,
 	pub used: u64,
 }
@@ -66,6 +68,7 @@ impl KeptPasskey {
 		let now = now();
 		Self {
 			key,
+			name: String::new(),
 			added: now,
 			used: now,
 		}

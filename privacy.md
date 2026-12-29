@@ -14,7 +14,7 @@ Clearing the browser's data for this site deletes them.
 The server keeps:
 
 - your documents, including their titles, layers and edit history, so also text you have since deleted from them
-- the public keys of your passkeys, when each was added and last used, and a random identifier for your account
+- the public keys of your passkeys, any names you give them, when each was added and last used, and a random identifier for your account
 - when and with which passkey you signed in, for each browser that is signed in
 - which invite the account was created with
 
