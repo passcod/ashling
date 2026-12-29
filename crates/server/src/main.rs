@@ -1,16 +1,19 @@
-use std::{io, net::SocketAddr, path::PathBuf};
+use std::{error::Error, net::SocketAddr, path::PathBuf, sync::Arc};
 
-use clap::{Parser, Subcommand};
+use ashling_server::Accounts;
+use clap::{Args, Parser, Subcommand};
+use object_store::{ObjectStore, aws::AmazonS3Builder, memory::InMemory};
 use tokio::{
 	net::TcpListener,
 	signal::unix::{SignalKind, signal},
 };
 use tracing::info;
+use webauthn_rs::prelude::Url;
 
 /// Ashling's server.
 #[derive(Parser)]
 #[command(version)]
-struct Args {
+struct Arguments {
 	#[command(subcommand)]
 	command: Command,
 }
@@ -25,33 +28,97 @@ enum Command {
 		/// The directory holding the built editor.
 		#[arg(long, default_value = "web/dist")]
 		editor: PathBuf,
+		#[command(flatten)]
+		storage: Storage,
+		/// Keep accounts in memory until the server stops, and make an invite to try them with.
+		#[arg(long, conflicts_with = "bucket")]
+		in_memory: bool,
+	},
+	/// Make an invite, and print the link to give someone.
+	Invite {
+		#[command(flatten)]
+		storage: Storage,
 	},
 }
 
+#[derive(Args)]
+struct Storage {
+	/// Where browsers reach the server. Passkeys are tied to it, so changing it locks everyone out.
+	#[arg(long, env = "ASHLING_ORIGIN", default_value = "http://localhost:8080")]
+	origin: Url,
+	/// The bucket accounts are kept in. How to reach it comes from the usual AWS_ variables.
+	#[arg(long, env = "BUCKET_NAME")]
+	bucket: Option<String>,
+}
+
+impl Storage {
+	fn accounts(self) -> Result<Option<Accounts>, Box<dyn Error>> {
+		let Some(bucket) = self.bucket else {
+			return Ok(None);
+		};
+		let store = AmazonS3Builder::from_env()
+			.with_bucket_name(bucket)
+			.build()?;
+		accounts(Arc::new(store), self.origin).map(Some)
+	}
+}
+
+fn accounts(store: Arc<dyn ObjectStore>, origin: Url) -> Result<Accounts, Box<dyn Error>> {
+	Ok(Accounts::new(store, origin)?)
+}
+
 #[tokio::main]
-async fn main() -> io::Result<()> {
+async fn main() -> Result<(), Box<dyn Error>> {
 	tracing_subscriber::fmt::init();
-	match Args::parse().command {
-		Command::Serve { listen, editor } => {
-			if !editor.join("index.html").is_file() {
-				return Err(io::Error::new(
-					io::ErrorKind::NotFound,
-					format!("no built editor in {}", editor.display()),
-				));
-			}
-			let mut interrupted = signal(SignalKind::interrupt())?;
-			let mut terminated = signal(SignalKind::terminate())?;
-			let listener = TcpListener::bind(listen).await?;
-			info!("listening on http://{}", listener.local_addr()?);
-			axum::serve(listener, ashling_server::routes(&editor))
-				.with_graceful_shutdown(async move {
-					tokio::select! {
-						_ = interrupted.recv() => {}
-						_ = terminated.recv() => {}
-					}
-					info!("shutting down");
-				})
-				.await
+	match Arguments::parse().command {
+		Command::Serve {
+			listen,
+			editor,
+			storage,
+			in_memory,
+		} => {
+			let accounts = if in_memory {
+				let accounts = accounts(Arc::new(InMemory::new()), storage.origin)?;
+				info!("invite: {}", accounts.invite().await?);
+				Some(accounts)
+			} else {
+				storage.accounts()?
+			};
+			serve(listen, editor, accounts).await
+		}
+		Command::Invite { storage } => {
+			let accounts = storage
+				.accounts()?
+				.ok_or("no bucket to keep the invite in")?;
+			println!("{}", accounts.invite().await?);
+			Ok(())
 		}
 	}
+}
+
+async fn serve(
+	listen: SocketAddr,
+	editor: PathBuf,
+	accounts: Option<Accounts>,
+) -> Result<(), Box<dyn Error>> {
+	if !editor.join("index.html").is_file() {
+		return Err(format!("no built editor in {}", editor.display()).into());
+	}
+	if accounts.is_none() {
+		info!("no bucket given, so there are no accounts");
+	}
+	let mut interrupted = signal(SignalKind::interrupt())?;
+	let mut terminated = signal(SignalKind::terminate())?;
+	let listener = TcpListener::bind(listen).await?;
+	info!("listening on http://{}", listener.local_addr()?);
+	axum::serve(listener, ashling_server::routes(&editor, accounts))
+		.with_graceful_shutdown(async move {
+			tokio::select! {
+				_ = interrupted.recv() => {}
+				_ = terminated.recv() => {}
+			}
+			info!("shutting down");
+		})
+		.await?;
+	Ok(())
 }

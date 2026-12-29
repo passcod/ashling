@@ -1,4 +1,4 @@
-//! Ashling's server: serves the home page and the editor.
+//! Ashling's server: serves the home page and the editor, and keeps accounts.
 
 use std::path::Path;
 
@@ -12,6 +12,11 @@ use tower_http::{
 	compression::CompressionLayer, services::ServeDir, set_header::SetResponseHeaderLayer,
 };
 
+pub use accounts::Accounts;
+
+mod accounts;
+mod records;
+
 const HOME: &str = include_str!("../../../homepage.md");
 const PRIVACY: &str = include_str!("../../../privacy.md");
 
@@ -23,11 +28,14 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 	frame-ancestors 'none'";
 
 /// Everything the server answers. `editor` is the directory holding the built editor.
+/// Without `accounts`, only what works without one.
 // spec: SRV#addresses
-pub fn routes(editor: &Path) -> Router {
+pub fn routes(editor: &Path, accounts: Option<Accounts>) -> Router {
 	let home = page("Ashling", HOME);
 	let privacy = page("Privacy - Ashling", PRIVACY);
+	let api = accounts.map_or_else(Router::new, Accounts::routes);
 	Router::new()
+		.nest("/api", api)
 		.route("/", get(async move || Html(home)))
 		.route("/privacy", get(async move || Html(privacy)))
 		.route("/write", get(async || Redirect::permanent("/write/")))

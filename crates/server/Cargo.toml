@@ -7,14 +7,27 @@ repository.workspace = true
 
 [dependencies]
 axum.workspace = true
+axum-extra.workspace = true
 clap.workspace = true
+data-encoding.workspace = true
+getrandom.workspace = true
+object_store.workspace = true
 pulldown-cmark.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+webauthn-rs.workspace = true
+webauthn-rs-proto.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 http-body-util.workspace = true
+passkey.workspace = true
+passkey-types.workspace = true
+public-suffix.workspace = true
 tempfile.workspace = true
 tower.workspace = true

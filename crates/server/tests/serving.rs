@@ -24,7 +24,7 @@ impl Server {
 		fs::write(path.join("assets/code-1a2b.js"), "the code").expect("file");
 		fs::write(path.join("assets/core-3c4d.wasm"), "the core").expect("file");
 		Self {
-			routes: ashling_server::routes(path),
+			routes: ashling_server::routes(path, None),
 			_editor: editor,
 		}
 	}
@@ -96,6 +96,7 @@ async fn nothing_else_is_there() {
 	for address in [
 		"/nothing",
 		"/index.html",
+		"/api/account",
 		"/write/nothing",
 		"/write/assets/nothing.js",
 		"/write/../Cargo.toml",
