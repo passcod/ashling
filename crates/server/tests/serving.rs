@@ -60,6 +60,23 @@ async fn the_home_page_is_rendered_and_leads_to_the_editor() {
 	assert!(!page.contains("<script"));
 }
 
+// spec: SRV#pages
+#[tokio::test]
+async fn the_home_page_and_privacy_policy_lead_to_each_other() {
+	let server = Server::new();
+	assert!(
+		text(server.get("/").await)
+			.await
+			.contains(r#"href="/privacy""#)
+	);
+	let response = server.get("/privacy").await;
+	assert_eq!(response.status(), StatusCode::OK);
+	let page = text(response).await;
+	assert!(page.contains("<h1>Privacy</h1>"));
+	assert!(page.contains(r#"href="/""#));
+	assert!(!page.contains("<script"));
+}
+
 // spec: SRV#addresses
 #[tokio::test]
 async fn the_editor_is_at_its_own_address() {

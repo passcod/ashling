@@ -13,6 +13,7 @@ use tower_http::{
 };
 
 const HOME: &str = include_str!("../../../homepage.md");
+const PRIVACY: &str = include_str!("../../../privacy.md");
 
 /// Scripts, including the editor's WebAssembly, only from this server. Styles may also be inline:
 /// the text editor writes its own as it goes.
@@ -25,8 +26,10 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 // spec: SRV#addresses
 pub fn routes(editor: &Path) -> Router {
 	let home = page("Ashling", HOME);
+	let privacy = page("Privacy - Ashling", PRIVACY);
 	Router::new()
 		.route("/", get(async move || Html(home)))
+		.route("/privacy", get(async move || Html(privacy)))
 		.route("/write", get(async || Redirect::permanent("/write/")))
 		.nest_service("/write/", editor_files(editor))
 		.route("/healthz", get(async || StatusCode::OK))

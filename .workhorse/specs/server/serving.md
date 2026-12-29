@@ -11,6 +11,7 @@ Applies to what the server gives a browser before anyone signs in, and to what i
 | address | what is there |
 | --- | --- |
 | `/` | the home page |
+| `/privacy` | the privacy policy |
 | `/write/` | the editor |
 | `/healthz` | an answer of status 200 with no content, for as long as the server can answer requests |
 
@@ -22,8 +23,9 @@ Any other address MUST be answered with status 404.
 
 ## Pages
 
-The home page MUST be readable without an account and without running any script.
-Its text MUST come from a Markdown document kept with the source, separate from the readme.
+The home page and the privacy policy MUST be readable without an account and without running any script.
+The text of each MUST come from a Markdown document of its own kept with the source, separate from the readme.
+Each MUST link to the other, whatever its document says.
 
 ## Editor files
 
