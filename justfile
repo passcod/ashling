@@ -62,6 +62,7 @@ image-files:
     mkdir -p target/image
     cp target/dist/ashling-server target/image/
     cp -r web/dist target/image/editor
+    .github/scripts/fetch-copilot-runtime.sh target/image/copilot
 
 # Lint, type-check and check formatting of the front end
 web-lint: bindings web-deps
