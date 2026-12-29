@@ -1,12 +1,14 @@
 use std::{path::Path, sync::Arc};
 
-use ashling_server::{Accounts, Transcriber};
+use ashling_core::AsideKind;
+use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Transcriber};
 use axum::{
 	Router,
 	body::Body,
 	http::{HeaderMap, Request, StatusCode, header},
 	routing::post,
 };
+use futures_util::future::BoxFuture;
 use http_body_util::BodyExt;
 use object_store::{ObjectStore, ObjectStoreExt, memory::InMemory, path::Path as Key};
 use passkey::{
@@ -78,7 +80,11 @@ impl Server {
 		let accounts = Accounts::new(store.clone(), origin).expect("accounts");
 		Self {
 			store,
-			routes: ashling_server::routes(Path::new("nowhere"), Some(accounts.clone()), None),
+			routes: ashling_server::routes(
+				Path::new("nowhere"),
+				Some(accounts.clone()),
+				Helpers::default(),
+			),
 			accounts,
 		}
 	}
@@ -94,7 +100,10 @@ impl Server {
 		server.routes = ashling_server::routes(
 			Path::new("nowhere"),
 			Some(server.accounts.clone()),
-			Some(transcriber),
+			Helpers {
+				transcriber: Some(transcriber),
+				..Helpers::default()
+			},
 		);
 		server
 	}
@@ -896,4 +905,69 @@ async fn recordings_are_kept_until_deleted_and_only_for_their_account() {
 	assert_eq!(again.status, StatusCode::GONE);
 	let again = send_sound(&server, &one, id, vec![1], 1).await;
 	assert_eq!(again, StatusCode::GONE);
+}
+
+/// Takes any sentence with a question mark for a note, and fails when it sees the word "fail".
+struct Asking;
+
+impl Sort for Asking {
+	fn sort(
+		&self,
+		passages: Vec<Passage>,
+	) -> BoxFuture<'_, Result<Vec<Option<AsideKind>>, String>> {
+		Box::pin(async move {
+			let mut kinds = Vec::new();
+			for Passage { shown, sentences } in passages {
+				assert!(sentences.len() <= 12);
+				if shown.contains("fail") {
+					return Err("failed".into());
+				}
+				for i in sentences {
+					let number = format!("[{i}] ");
+					let said = shown.lines().find_map(|line| line.strip_prefix(&number));
+					let asks = said.expect("sentence").contains('?');
+					kinds.push(asks.then_some(AsideKind::Note));
+				}
+			}
+			Ok(kinds)
+		})
+	}
+}
+
+// spec: DIC#what-isnt-the-text
+#[tokio::test]
+async fn what_isnt_the_text_is_found_for_the_first_account_only() {
+	let mut server = Server::new();
+	server.routes = ashling_server::routes(
+		Path::new("nowhere"),
+		Some(server.accounts.clone()),
+		Helpers {
+			sorter: Some(Sorter::new(Asking)),
+			..Helpers::default()
+		},
+	);
+	let address = "/api/asides";
+	let (mut one, mut other) = (Device::new(), Device::new());
+	let said = json!({ "transcript": format!("{} É? Yes.", "No. ".repeat(20)) });
+	let refused = one.ask(&server, "POST", address, said.clone()).await;
+	assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+
+	one.create(&server, &server.code().await).await;
+	tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+	other.create(&server, &server.code().await).await;
+	let refused = other.ask(&server, "POST", address, said.clone()).await;
+	assert_eq!(refused.status, StatusCode::NOT_FOUND);
+
+	let found = one.ask(&server, "POST", address, said).await;
+	let marks = json!([{ "from": 81, "to": 83, "kind": "note" }]);
+	assert_eq!(found.body["marks"], marks);
+	let nothing = one.ask(&server, "POST", address, json!({ "transcript": " " }));
+	assert_eq!(nothing.await.body["marks"], json!([]));
+	let failed = one.ask(
+		&server,
+		"POST",
+		address,
+		json!({ "transcript": "To fail." }),
+	);
+	assert_eq!(failed.await.status, StatusCode::BAD_GATEWAY);
 }

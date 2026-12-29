@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+ashling-core.workspace = true
+copilot-sdk.workspace = true
 axum.workspace = true
 axum-extra.workspace = true
 chrono.workspace = true

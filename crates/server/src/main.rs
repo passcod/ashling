@@ -1,6 +1,6 @@
 use std::{error::Error, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
-use ashling_server::{Accounts, Transcriber};
+use ashling_server::{Accounts, Copilot, Helpers, Sorter, Transcriber};
 use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand};
 use object_store::{ObjectStore, RetryConfig, aws::AmazonS3Builder, memory::InMemory};
@@ -39,6 +39,18 @@ enum Command {
 		/// The key to ElevenLabs, for transcribing. Without it, recordings can't be transcribed.
 		#[arg(long, env = "ELEVENLABS_API_KEY", hide_env_values = true)]
 		elevenlabs_api_key: Option<String>,
+		/// A GitHub token that can use Copilot, for marking what isn't meant for the text. Only the
+		/// first account gets to use it.
+		#[arg(
+			long,
+			env = "COPILOT_GITHUB_TOKEN",
+			hide_env_values = true,
+			requires = "copilot_runtime"
+		)]
+		copilot_github_token: Option<String>,
+		/// Copilot's runtime, with what it needs beside it.
+		#[arg(long, env = "COPILOT_RUNTIME")]
+		copilot_runtime: Option<PathBuf>,
 	},
 	/// List the backups of a document, or restore it as a separate document.
 	Restore {
@@ -99,6 +111,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			storage,
 			in_memory,
 			elevenlabs_api_key,
+			copilot_github_token,
+			copilot_runtime,
 		} => {
 			let accounts = if in_memory {
 				let accounts = accounts(Arc::new(InMemory::new()), storage.origin)?;
@@ -110,7 +124,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			let transcriber = elevenlabs_api_key
 				.map(|key| Transcriber::new(ELEVENLABS.parse()?, &key))
 				.transpose()?;
-			serve(listen, editor, accounts, transcriber).await
+			let sorter = copilot_github_token
+				.zip(copilot_runtime)
+				.map(|(token, runtime)| Sorter::new(Copilot::new(runtime, token)));
+			let helpers = Helpers {
+				transcriber,
+				sorter,
+			};
+			serve(listen, editor, accounts, helpers).await
 		}
 		Command::Restore {
 			document,
@@ -143,7 +164,7 @@ async fn serve(
 	listen: SocketAddr,
 	editor: PathBuf,
 	accounts: Option<Accounts>,
-	transcriber: Option<Transcriber>,
+	helpers: Helpers,
 ) -> Result<(), Box<dyn Error>> {
 	if !editor.join("index.html").is_file() {
 		return Err(format!("no built editor in {}", editor.display()).into());
@@ -151,7 +172,10 @@ async fn serve(
 	if accounts.is_none() {
 		info!("no bucket given, so there are no accounts");
 	}
-	if transcriber.is_none() {
+	if helpers.sorter.is_none() {
+		info!("no way to use Copilot, so what isn't meant for the text won't be marked");
+	}
+	if helpers.transcriber.is_none() {
 		info!("no key to a speech recognition service, so nothing can be transcribed");
 	}
 	if let Some(accounts) = accounts.clone() {
@@ -163,7 +187,7 @@ async fn serve(
 	info!("listening on http://{}", listener.local_addr()?);
 	axum::serve(
 		listener,
-		ashling_server::routes(&editor, accounts.clone(), transcriber),
+		ashling_server::routes(&editor, accounts.clone(), helpers),
 	)
 	.with_graceful_shutdown(async move {
 		tokio::select! {

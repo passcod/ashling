@@ -28,11 +28,11 @@ use webauthn_rs::prelude::{
 use webauthn_rs_proto::ResidentKeyRequirement;
 
 use crate::{
+	Helpers, asides,
 	documents::{self, Shelves},
 	recordings,
 	records::{Account, Invite, KeptPasskey, KeptSession, Records, hash, now},
-	transcripts::{self, Transcriber},
-	upkeep,
+	transcripts, upkeep,
 };
 
 const COOKIE: &str = "__Host-session";
@@ -155,7 +155,7 @@ impl Accounts {
 		self.0.shelves.close();
 	}
 
-	pub(crate) fn routes(self, transcriber: Option<Transcriber>) -> Router {
+	pub(crate) fn routes(self, helpers: Helpers) -> Router {
 		Router::new()
 			.route("/account", get(show))
 			.route("/accounts", post(start_creating))
@@ -169,7 +169,8 @@ impl Accounts {
 			.merge(documents::routes())
 			.merge(upkeep::routes())
 			.merge(recordings::routes())
-			.merge(transcripts::routes(transcriber))
+			.merge(transcripts::routes(helpers.transcriber))
+			.merge(asides::routes(helpers.sorter))
 			.layer(middleware::from_fn_with_state(self.clone(), same_site_only))
 			.with_state(self)
 	}

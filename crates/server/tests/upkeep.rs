@@ -3,7 +3,7 @@ use std::{
 	sync::Arc,
 };
 
-use ashling_server::Accounts;
+use ashling_server::{Accounts, Helpers};
 use axum::{
 	body::Body,
 	http::{Request, StatusCode},
@@ -218,7 +218,7 @@ async fn unfinished_upkeep_is_reported() {
 	let routes = ashling_server::routes(
 		std::path::Path::new("nowhere"),
 		Some(server.accounts.clone()),
-		None,
+		Helpers::default(),
 	);
 	let status = async || {
 		let request = Request::get("/api/upkeep")

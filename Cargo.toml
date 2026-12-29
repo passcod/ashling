@@ -25,6 +25,7 @@ passkey-types = { version = "0.6.1", features = ["serialize_bytes_as_base64_stri
 proptest = "1.12.0"
 public-suffix = "0.2.0"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+copilot-sdk = { version = "=2.0.17-preview.3", default-features = false, features = ["local-runtime"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "multipart", "rustls", "stream", "system-proxy"] }
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde-wasm-bindgen = "0.6.5"

@@ -13,9 +13,11 @@ use tower_http::{
 };
 
 pub use accounts::Accounts;
+pub use asides::{Copilot, Passage, Sort, Sorter};
 pub use transcripts::Transcriber;
 
 mod accounts;
+mod asides;
 mod desks;
 mod documents;
 mod recordings;
@@ -26,6 +28,13 @@ mod upkeep;
 const HOME: &str = include_str!("../../../homepage.md");
 const PRIVACY: &str = include_str!("../../../privacy.md");
 
+/// What the server has others do for authors, where it can.
+#[derive(Clone, Default)]
+pub struct Helpers {
+	pub transcriber: Option<Transcriber>,
+	pub sorter: Option<Sorter>,
+}
+
 /// Scripts, including the editor's WebAssembly, only from this server. Styles may also be inline:
 /// the text editor writes its own as it goes.
 const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; \
@@ -35,16 +44,12 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 	frame-ancestors 'none'";
 
 /// Everything the server answers. `editor` is the directory holding the built editor.
-/// Without `accounts`, only what works without one. Without `transcriber`, no transcripts.
+/// Without `accounts`, only what works without one.
 // spec: SRV#addresses
-pub fn routes(
-	editor: &Path,
-	accounts: Option<Accounts>,
-	transcriber: Option<Transcriber>,
-) -> Router {
+pub fn routes(editor: &Path, accounts: Option<Accounts>, helpers: Helpers) -> Router {
 	let home = page("Ashling", HOME);
 	let privacy = page("Privacy - Ashling", PRIVACY);
-	let api = accounts.map_or_else(Router::new, |accounts| accounts.routes(transcriber));
+	let api = accounts.map_or_else(Router::new, |accounts| accounts.routes(helpers));
 	Router::new()
 		.nest("/api", api)
 		.route("/", get(async move || Html(home)))

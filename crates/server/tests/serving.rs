@@ -1,5 +1,6 @@
 use std::fs;
 
+use ashling_server::Helpers;
 use axum::{
 	Router,
 	body::Body,
@@ -24,7 +25,7 @@ impl Server {
 		fs::write(path.join("assets/code-1a2b.js"), "the code").expect("file");
 		fs::write(path.join("assets/core-3c4d.wasm"), "the core").expect("file");
 		Self {
-			routes: ashling_server::routes(path, None, None),
+			routes: ashling_server::routes(path, None, Helpers::default()),
 			_editor: editor,
 		}
 	}

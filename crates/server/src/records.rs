@@ -179,6 +179,21 @@ impl Records {
 		self.read(&account_path(id)).await
 	}
 
+	/// The account that was created before any other.
+	pub async fn first_account(&self) -> Result<Option<Uuid>, Error> {
+		let mut found = self.0.list(Some(&Path::from("accounts")));
+		let mut first = None;
+		while let Some(object) = found.try_next().await? {
+			let id = object.location.filename().and_then(|id| id.parse().ok());
+			let Some(id) = id else { continue };
+			if let Some(account) = self.account(id).await? {
+				let created = (account.record.created, id);
+				first = first.min(Some(created)).or(Some(created));
+			}
+		}
+		Ok(first.map(|(_, id)| id))
+	}
+
 	pub async fn create_account(&self, id: Uuid, account: &Account) -> Result<(), Error> {
 		self.write(&account_path(id), account, PutMode::Create)
 			.await?;
