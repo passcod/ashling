@@ -282,10 +282,18 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
       current = view;
       const doc = cm.state.doc.toString();
       if (doc !== view.text) {
-        const head = Math.min(cm.state.selection.main.head, view.text.length);
+        // Only what differs, so that the cursor and the scroll stay by the text they were at.
+        const most = Math.min(doc.length, view.text.length);
+        let from = 0;
+        while (from < most && doc[from] === view.text[from]) from += 1;
+        let same = 0;
+        while (same < most - from && doc.at(-1 - same) === view.text.at(-1 - same)) same += 1;
         cm.dispatch({
-          changes: { from: 0, to: doc.length, insert: view.text },
-          selection: EditorSelection.cursor(head),
+          changes: {
+            from,
+            to: doc.length - same,
+            insert: view.text.slice(from, view.text.length - same),
+          },
           annotations: fromCore.of(true),
         });
       }

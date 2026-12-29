@@ -11,7 +11,9 @@ import type {
 import { createEditor, type Change, type Editor } from "./editor.js";
 import { shownAs } from "./Documents.js";
 import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
+import type { Library, Synced } from "./library.js";
 import type { Session } from "./session.js";
+import type { Sync } from "./sync.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 const REFUSALS: Record<string, string> = {
@@ -58,7 +60,7 @@ const SWIPE = 60;
 
 type NewKind = "transformation" | "fixed" | "floating";
 
-export function App(props: { session: Session }) {
+export function App(props: { session: Session; library: Library; sync: Sync }) {
   const [view, setView] = createSignal<View>(() => props.session.view());
   const [message, setMessage] = createSignal<string>();
   const [selection, setSelection] = createSignal({ from: 0, to: 0 });
@@ -68,6 +70,8 @@ export function App(props: { session: Session }) {
   const [panelOpen, setPanelOpen] = createSignal(false);
   const [title, setTitle] = createSignal(() => props.session.title());
   const [saving, setSaving] = createSignal(true);
+  const [known, setKnown] = createSignal<Synced>();
+  const [choosing, setChoosing] = createSignal(false);
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
   let workspace: HTMLElement | undefined;
@@ -100,6 +104,38 @@ export function App(props: { session: Session }) {
     return `${layer.label}, area ${mark.area + 1}: ${quote(shown)}, ${layer.applied ? "was" : "becomes"} ${quote(other)}`;
   };
 
+  const look = async () => {
+    const { synced } = await props.library.about(props.session.id());
+    setKnown(() => synced);
+  };
+
+  // spec: SYN#uploading
+  const uploaded = () => {
+    const account = props.sync.signedIn();
+    const synced = known();
+    if (!account) return undefined;
+    if (synced && synced.account !== account) return "Not in the account you're signed in to.";
+    // The session isn't reactive, but nothing in it changes without one of these doing so.
+    void view();
+    void title();
+    return props.session.changed() !== synced?.at
+      ? "Not uploaded yet."
+      : "Uploaded to your account.";
+  };
+
+  // spec: SYN#conflicts
+  const choose = async (ours: boolean) => {
+    setChoosing(true);
+    try {
+      await props.sync.choose(props.session.id(), ours);
+      setMessage(undefined);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+    await look();
+    setChoosing(false);
+  };
+
   const selecting = createMemo(() => selection().from !== selection().to);
 
   onSettled(() => {
@@ -122,6 +158,13 @@ export function App(props: { session: Session }) {
     });
     editor.sync(view());
     props.session.onSaving = setSaving;
+    props.session.onReplaced = () => {
+      setTitle(props.session.title());
+      setMessage(undefined);
+      refresh();
+    };
+    void look();
+    const unwatch = props.library.watch(look);
 
     const query = matchMedia(NARROW);
     const onQuery = () => setNarrow(query.matches);
@@ -148,6 +191,7 @@ export function App(props: { session: Session }) {
     workspace!.addEventListener("touchend", onEnd, { passive: true });
 
     return () => {
+      unwatch();
       query.removeEventListener("change", onQuery);
       workspace?.removeEventListener("touchstart", onStart);
       workspace?.removeEventListener("touchend", onEnd);
@@ -239,6 +283,20 @@ export function App(props: { session: Session }) {
         </div>
       </Show>
       <UpdateBanner />
+      <Show when={known()?.conflict}>
+        <div class="preview-banner" role="alert">
+          <span>
+            This document was also changed on another device. Whichever version you carry on with,
+            the other is kept as a separate document.
+          </span>
+          <button disabled={choosing()} onClick={() => choose(true)}>
+            Carry on with this one
+          </button>
+          <button disabled={choosing()} onClick={() => choose(false)}>
+            Carry on with the other
+          </button>
+        </div>
+      </Show>
       <Show when={!saving()}>
         <div class="message" role="alert">
           Your latest changes aren't saved. Ashling keeps trying: leave this open, or save the
@@ -346,6 +404,9 @@ export function App(props: { session: Session }) {
               </button>
               <button onClick={saveFile}>Save to file</button>
             </div>
+            <Show when={uploaded()}>
+              <p class="hint">{uploaded()}</p>
+            </Show>
           </section>
         </aside>
       </main>

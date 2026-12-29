@@ -1,5 +1,5 @@
 import { Editor, type Op, type View } from "./pkg/ashling_wasm.js";
-import { onlyTab, type Entry, type Library, type Stored } from "./library.js";
+import { changes, onlyTab, type Entry, type Library, type Stored, type Synced } from "./library.js";
 
 /** Once this many operations are logged, they're folded into the document's saved state. */
 const FOLD_AFTER = 500;
@@ -22,6 +22,70 @@ function openingOf(text: string): string {
 
 function newEntry(title: string, opening: string): Entry {
   return { id: crypto.randomUUID(), title, opening, editedAt: Date.now() };
+}
+
+/** What a document file or an account says about the document in it. */
+interface About {
+  format?: unknown;
+  title?: unknown;
+  edited?: unknown;
+  deleted?: unknown;
+  other?: unknown;
+  removed?: unknown;
+}
+
+function aboutFile(file: string): About {
+  let about: unknown;
+  try {
+    about = JSON.parse(file);
+  } catch {
+    about = undefined;
+  }
+  const known = about as About | null | undefined;
+  if (known?.format !== FORMAT) throw new Error("That isn't an Ashling document.");
+  return known;
+}
+
+// spec: SYN#stored-form
+/** What the account keeps of a document. */
+export function packed(stored: Stored): string {
+  const { title, editedAt, deletedAt, other } = stored.entry;
+  const editor = editorOf(stored);
+  try {
+    const about = JSON.stringify({
+      format: FORMAT,
+      title,
+      edited: editedAt,
+      deleted: deletedAt,
+      other: other || undefined,
+    });
+    return `${about.slice(0, -1)},${editor.save().slice(1)}`;
+  } finally {
+    editor.free();
+  }
+}
+
+/** What the account keeps in place of a document removed for good. */
+export const REMOVED = JSON.stringify({ format: FORMAT, removed: true });
+
+/** Reads what the account keeps of a document. Returns nothing if it was removed for good. */
+export function unpacked(id: string, file: string): { entry: Entry; saved: string } | undefined {
+  const { title, edited, deleted, other, removed } = aboutFile(file);
+  if (removed === true) return undefined;
+  const editor = Editor.restore(file, []);
+  try {
+    const entry: Entry = {
+      id,
+      title: typeof title === "string" ? title : "",
+      opening: openingOf(editor.view().text),
+      editedAt: typeof edited === "number" ? edited : Date.now(),
+    };
+    if (typeof deleted === "number") entry.deletedAt = deleted;
+    if (other === true) entry.other = true;
+    return { entry, saved: editor.save() };
+  } finally {
+    editor.free();
+  }
 }
 
 /** Adds an empty document. Returns its identifier. */
@@ -55,16 +119,8 @@ export async function fileOf(library: Library, id: string): Promise<string> {
 // spec: DOC#document-files
 /** Adds the document in a file. Returns its identifier. */
 export async function addFile(library: Library, file: string): Promise<string> {
-  let about: unknown;
-  try {
-    about = JSON.parse(file);
-  } catch {
-    about = undefined;
-  }
-  const known = about as { format?: unknown; title?: unknown } | null | undefined;
-  if (known?.format !== FORMAT || typeof known.title !== "string") {
-    throw new Error("That isn't an Ashling document.");
-  }
+  const { title } = aboutFile(file);
+  if (typeof title !== "string") throw new Error("That isn't an Ashling document.");
   let editor: Editor;
   try {
     editor = Editor.restore(file, []);
@@ -73,7 +129,7 @@ export async function addFile(library: Library, file: string): Promise<string> {
     throw new Error(`That file can't be loaded: ${why}.`, { cause: error });
   }
   try {
-    const entry = newEntry(known.title, openingOf(editor.view().text));
+    const entry = newEntry(title, openingOf(editor.view().text));
     await library.add(entry, editor.save());
     return entry.id;
   } finally {
@@ -97,6 +153,10 @@ export async function describeAdopted(library: Library): Promise<void> {
 export class Session {
   /** Called when changes stop, or start again, being saved. */
   onSaving: (saving: boolean) => void = () => {};
+  /** Called when the author changes something. */
+  onChange: () => void = () => {};
+  /** Called when a version from the account replaces what was open. */
+  onReplaced: () => void = () => {};
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private current: View;
@@ -104,7 +164,7 @@ export class Session {
 
   private constructor(
     private readonly library: Library,
-    private readonly editor: Editor,
+    private editor: Editor,
     private entry: Entry,
     private logged: number,
     private next: number,
@@ -145,12 +205,48 @@ export class Session {
     if (this.failing) this.fold();
     clearTimeout(this.timer);
     this.onSaving = () => {};
+    this.onChange = () => {};
+    this.onReplaced = () => {};
     // A document nothing was ever put in isn't worth a place in the list.
     if (this.next === 0 && this.entry.title === "" && this.current.layers.length === 0) {
       void this.library.remove([this.entry.id]);
     }
     this.release();
     this.editor.free();
+  }
+
+  id(): string {
+    return this.entry.id;
+  }
+
+  /** Goes up with every change. */
+  changed(): number {
+    return changes(this.entry);
+  }
+
+  /** Whether everything done here is in the library, or on its way there. */
+  saved(): boolean {
+    return !this.failing;
+  }
+
+  // spec: SYN#fetching
+  /**
+   * Carries on with a version from the account, unless something changed here since it was
+   * `expected`. Returns whether it did.
+   */
+  replace(entry: Entry, saved: string, synced: Synced, expected: number): boolean {
+    if (this.failing || changes(this.entry) !== expected) return false;
+    const editor = Editor.restore(saved, []);
+    this.editor.free();
+    this.editor = editor;
+    this.current = editor.view();
+    this.entry = entry;
+    this.next = 0;
+    this.logged = 0;
+    clearTimeout(this.timer);
+    this.keep(this.library.receive(entry, saved, synced, expected).then(() => {}));
+    this.onReplaced();
+    return true;
   }
 
   view(): View {
@@ -166,8 +262,11 @@ export class Session {
   }
 
   rename(title: string): void {
-    this.entry = { ...this.entry, title: title.trim() };
+    // Named by the author, it's a document like any other.
+    const { other: _, ...entry } = this.entry;
+    this.entry = { ...entry, title: title.trim(), changed: changes(entry) + 1 };
     this.keep(this.library.describe(this.entry));
+    this.onChange();
   }
 
   /** Runs an action on the editor and saves what it did. Returns the refusal, if refused. */
@@ -183,12 +282,18 @@ export class Session {
     this.current = this.editor.view();
     // A preview shows other text than the document's own.
     const opening = this.current.editable ? openingOf(this.current.text) : this.entry.opening;
-    this.entry = { ...this.entry, opening, editedAt: Date.now() };
+    this.entry = {
+      ...this.entry,
+      opening,
+      editedAt: Date.now(),
+      changed: changes(this.entry) + 1,
+    };
     // After a failure the log has a gap, so nothing more can go in it until it's folded.
     if (!this.failing) this.keep(this.library.append(this.entry, this.next, ops));
     this.next += ops.length;
     this.logged += ops.length;
     this.foldSoon();
+    this.onChange();
     return undefined;
   }
 

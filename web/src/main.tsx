@@ -6,6 +6,7 @@ import { Documents } from "./Documents.js";
 import { Library } from "./library.js";
 import init from "./pkg/ashling_wasm.js";
 import { Session, describeAdopted } from "./session.js";
+import { Sync } from "./sync.js";
 import { watchForUpdates } from "./UpdateBanner.js";
 import "./styles.css";
 
@@ -43,19 +44,30 @@ function open(id: string): void {
   location.hash = id;
 }
 
-async function showDocuments(library: Library, signal: AbortSignal, note?: string): Promise<void> {
+async function showDocuments(
+  library: Library,
+  sync: Sync,
+  signal: AbortSignal,
+  note?: string,
+): Promise<void> {
   const entries = await library.list();
   if (signal.aborted) return;
-  show(() => <Documents library={library} entries={entries} note={note} open={open} />);
+  show(() => <Documents library={library} sync={sync} entries={entries} note={note} open={open} />);
 }
 
-async function showAccount(signal: AbortSignal, invite: string): Promise<void> {
+async function showAccount(sync: Sync, signal: AbortSignal, invite: string): Promise<void> {
   const now = await standing();
   if (signal.aborted) return;
-  show(() => <AccountPage standing={now} invite={invite} />);
+  sync.stands(now);
+  show(() => <AccountPage standing={now} invite={invite} changed={(to) => sync.stands(to)} />);
 }
 
-async function showDocument(library: Library, id: string, signal: AbortSignal): Promise<void> {
+async function showDocument(
+  library: Library,
+  sync: Sync,
+  id: string,
+  signal: AbortSignal,
+): Promise<void> {
   const session = await Session.open(library, id, waiting, signal);
   if (signal.aborted) {
     session?.close();
@@ -63,15 +75,28 @@ async function showDocument(library: Library, id: string, signal: AbortSignal): 
   }
   leave();
   if (session) {
+    sync.session = session;
+    session.onChange = () => sync.soon();
+    // spec: SYN#removal
+    sync.onGone = () => {
+      leave();
+      leave = () => {};
+      history.replaceState(null, "", location.pathname + location.search);
+      void showDocuments(library, sync, signal, "That document was deleted on another device.");
+    };
     show(
-      () => <App session={session} />,
-      () => session.close(),
+      () => <App session={session} library={library} sync={sync} />,
+      () => {
+        sync.session = undefined;
+        session.close();
+        sync.push();
+      },
     );
     return;
   }
   // Without this, following a link to the same document once it's restored would go nowhere.
   history.replaceState(null, "", location.pathname + location.search);
-  await showDocuments(library, signal, "That document isn't here, or was deleted.");
+  await showDocuments(library, sync, signal, "That document isn't here, or was deleted.");
 }
 
 async function main(): Promise<void> {
@@ -83,6 +108,8 @@ async function main(): Promise<void> {
   ]);
   await describeAdopted(library);
   watchForUpdates();
+  const sync = new Sync(library);
+  void sync.start();
 
   let going: AbortController | undefined;
   // spec: DOC#documents
@@ -94,11 +121,11 @@ async function main(): Promise<void> {
     leave = () => {};
     const id = location.hash.slice(1);
     try {
-      if (id === "account") await showAccount(signal, "");
+      if (id === "account") await showAccount(sync, signal, "");
       // spec: ACC#invites
-      else if (id.startsWith(INVITE)) await showAccount(signal, id.slice(INVITE.length));
-      else if (id) await showDocument(library, id, signal);
-      else await showDocuments(library, signal);
+      else if (id.startsWith(INVITE)) await showAccount(sync, signal, id.slice(INVITE.length));
+      else if (id) await showDocument(library, sync, id, signal);
+      else await showDocuments(library, sync, signal);
     } catch (error) {
       if (!signal.aborted) say(`Ashling couldn't open that. ${String(error)}`);
     }

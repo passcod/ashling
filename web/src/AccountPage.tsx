@@ -15,7 +15,12 @@ import { UpdateBanner } from "./UpdateBanner.js";
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-export function AccountPage(props: { standing: Standing; invite: string }) {
+export function AccountPage(props: {
+  standing: Standing;
+  invite: string;
+  /** Called when the author signs in or out here. */
+  changed: (now: Standing) => void;
+}) {
   const [now, setNow] = createSignal<Standing>(() => props.standing);
   const [message, setMessage] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
@@ -32,7 +37,9 @@ export function AccountPage(props: { standing: Standing; invite: string }) {
     setBusy(true);
     setMessage(undefined);
     try {
-      setNow(await action());
+      const next = await action();
+      setNow(next);
+      props.changed(next);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
@@ -80,8 +87,8 @@ export function AccountPage(props: { standing: Standing; invite: string }) {
             {(signedIn: () => Account) => (
               <>
                 <p>
-                  You're signed in. For now an account holds nothing but its passkeys: documents are
-                  still kept only in this browser.
+                  You're signed in, and your documents are the same on every device that is. They
+                  stay in this browser when you sign out.
                 </p>
                 <h2>Passkeys</h2>
                 <ul>

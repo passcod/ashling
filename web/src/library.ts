@@ -6,6 +6,8 @@ const DOCUMENTS = "documents";
 const SAVED = "saved";
 /** Operations made since, by document and place in its log. */
 const LOG = "operations";
+/** What each document was like when it last matched the one in the account, by document. */
+const SYNCED = "synced";
 
 /** How long a deleted document is kept, in milliseconds. */
 const KEPT = 30 * 24 * 60 * 60 * 1000;
@@ -18,6 +20,31 @@ export interface Entry {
   opening: string;
   editedAt: number;
   deletedAt?: number;
+  /** Goes up with every change. */
+  changed?: number;
+  /** Whether this is the version of a conflicting document that wasn't carried on with. */
+  other?: boolean;
+}
+
+export interface Synced {
+  account: string;
+  /** The version in the account. */
+  version: string;
+  /** The entry's `changed` then. */
+  at: number;
+  /** Whether the author has yet to choose between this version and the account's. */
+  conflict?: boolean;
+  /** Whether the document was removed for good, here and there. */
+  removed?: boolean;
+}
+
+/** Whether a document has changes the account doesn't. */
+export function unsynced(entry: Entry, synced: Synced | undefined): boolean {
+  return changes(entry) !== synced?.at;
+}
+
+export function changes(entry: Pick<Entry, "changed"> | undefined): number {
+  return entry?.changed ?? 0;
 }
 
 export interface Stored {
@@ -66,19 +93,26 @@ function adopt(stores: IDBTransaction, version: number, id: string): void {
 
 /** Every document kept in this browser. */
 export class Library {
+  private readonly channel = new BroadcastChannel(DATABASE);
+  private readonly watchers = new Set<() => void>();
+
   private constructor(
     private readonly db: IDBDatabase,
     /** The document just moved in from an earlier version, whose opening words aren't known. */
     readonly adopted: string | undefined,
-  ) {}
+  ) {
+    this.channel.addEventListener("message", () => this.tell());
+  }
 
   /** Calls `waiting` if tabs running an older version have to be closed first. */
   static async open(waiting: () => void): Promise<Library> {
-    const req = indexedDB.open(DATABASE, 3);
+    const req = indexedDB.open(DATABASE, 4);
     req.addEventListener("blocked", waiting);
     let adopted: string | undefined;
     req.addEventListener("upgradeneeded", ({ oldVersion }) => {
       const stores = req.transaction!;
+      req.result.createObjectStore(SYNCED);
+      if (oldVersion === 3) return;
       if (oldVersion === 2) stores.objectStore(SAVED).name = "saved-1";
       req.result.createObjectStore(DOCUMENTS, { keyPath: "id" });
       req.result.createObjectStore(SAVED);
@@ -95,6 +129,23 @@ export class Library {
     return library;
   }
 
+  /** Calls `changed` when another tab, or another device, changes the collection. */
+  watch(changed: () => void): () => void {
+    this.watchers.add(changed);
+    return () => this.watchers.delete(changed);
+  }
+
+  /** Says that the collection changed, in every tab. */
+  announce(): void {
+    this.tell();
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- channels have no target origin
+    this.channel.postMessage(null);
+  }
+
+  private tell(): void {
+    for (const watcher of this.watchers) watcher();
+  }
+
   // spec: DOC#documents
   /** Most recently edited first, deleted ones included. */
   async list(): Promise<Entry[]> {
@@ -104,7 +155,13 @@ export class Library {
     return entries.toSorted((a, b) => b.editedAt - a.editedAt);
   }
 
+  /** A document that isn't deleted. */
   async load(id: string): Promise<Stored | undefined> {
+    const stored = await this.loadAny(id);
+    return stored?.entry.deletedAt === undefined ? stored : undefined;
+  }
+
+  async loadAny(id: string): Promise<Stored | undefined> {
     const stores = this.db.transaction([DOCUMENTS, SAVED, LOG]);
     const [entry, saved, log, keys] = await Promise.all([
       request<Entry | undefined>(stores.objectStore(DOCUMENTS).get(id)),
@@ -112,7 +169,7 @@ export class Library {
       request<Op[]>(stores.objectStore(LOG).getAll(wholeLog(id))),
       request(stores.objectStore(LOG).getAllKeys(wholeLog(id))),
     ]);
-    if (!entry || entry.deletedAt !== undefined) return undefined;
+    if (!entry) return undefined;
     const last = keys.at(-1) as [string, number] | undefined;
     return { entry, saved, log, next: last ? last[1] + 1 : 0 };
   }
@@ -123,6 +180,57 @@ export class Library {
     stores.objectStore(DOCUMENTS).add(entry);
     if (saved !== undefined) stores.objectStore(SAVED).add(saved, entry.id);
     return finished(stores);
+  }
+
+  async about(id: string): Promise<{ entry: Entry | undefined; synced: Synced | undefined }> {
+    const stores = this.db.transaction([DOCUMENTS, SYNCED]);
+    const [entry, synced] = await Promise.all([
+      request<Entry | undefined>(stores.objectStore(DOCUMENTS).get(id)),
+      request<Synced | undefined>(stores.objectStore(SYNCED).get(id)),
+    ]);
+    return { entry, synced };
+  }
+
+  async allSynced(): Promise<Map<string, Synced>> {
+    const store = this.db.transaction(SYNCED).objectStore(SYNCED);
+    const [ids, all] = await Promise.all([
+      request(store.getAllKeys()),
+      request<Synced[]>(store.getAll()),
+    ]);
+    return new Map(ids.map((id, i) => [id as string, all[i]!]));
+  }
+
+  setSynced(id: string, synced: Synced): Promise<void> {
+    const stores = this.db.transaction(SYNCED, "readwrite");
+    stores.objectStore(SYNCED).put(synced, id);
+    return finished(stores);
+  }
+
+  // spec: SYN#fetching
+  /**
+   * Puts a version from the account in place of the one here, unless that has changed from what
+   * it was `expected` to be. Returns whether it did.
+   */
+  async receive(
+    entry: Entry,
+    saved: string,
+    synced: Synced,
+    expected: number | undefined,
+  ): Promise<boolean> {
+    const stores = this.db.transaction([DOCUMENTS, SAVED, LOG, SYNCED], "readwrite");
+    const documents = stores.objectStore(DOCUMENTS);
+    const found: IDBRequest<Entry | undefined> = documents.get(entry.id);
+    let received = false;
+    found.addEventListener("success", () => {
+      if ((found.result && changes(found.result)) !== expected) return;
+      documents.put(entry);
+      stores.objectStore(SAVED).put(saved, entry.id);
+      stores.objectStore(LOG).delete(wholeLog(entry.id));
+      stores.objectStore(SYNCED).put(synced, entry.id);
+      received = true;
+    });
+    await finished(stores);
+    return received;
   }
 
   describe(entry: Entry): Promise<void> {
@@ -153,12 +261,12 @@ export class Library {
 
   // spec: DOC#deleting
   /** Marks a document deleted. Returns false if it's open in another tab. */
-  delete(id: string): Promise<boolean> {
-    return navigator.locks.request(lockName(id), { ifAvailable: true }, async (lock) => {
-      if (!lock) return false;
+  async delete(id: string): Promise<boolean> {
+    const deleted = await whileClosed(id, async () => {
       await this.setDeleted(id, Date.now());
       return true;
     });
+    return deleted ?? false;
   }
 
   restore(id: string): Promise<void> {
@@ -170,7 +278,13 @@ export class Library {
     const documents = stores.objectStore(DOCUMENTS);
     const found: IDBRequest<Entry | undefined> = documents.get(id);
     found.addEventListener("success", () => {
-      if (found.result) documents.put({ ...found.result, deletedAt });
+      if (found.result) {
+        const { deletedAt: _, ...entry } = found.result;
+        const changed = changes(entry) + 1;
+        documents.put(
+          deletedAt === undefined ? { ...entry, changed } : { ...entry, changed, deletedAt },
+        );
+      }
     });
     return finished(stores);
   }
@@ -181,6 +295,7 @@ export class Library {
     if (old.length > 0) await this.remove(old.map((e) => e.id));
   }
 
+  /** Leaves what is known of the account's versions, so that they get removed too. */
   async remove(ids: string[]): Promise<void> {
     const stores = this.db.transaction([DOCUMENTS, SAVED, LOG], "readwrite");
     for (const id of ids) {
@@ -190,6 +305,13 @@ export class Library {
     }
     await finished(stores);
   }
+}
+
+/** Does something to a document that no tab has open. Returns nothing if one has. */
+export function whileClosed<T>(id: string, action: () => Promise<T>): Promise<T | undefined> {
+  return navigator.locks.request(lockName(id), { ifAvailable: true }, async (lock) =>
+    lock ? action() : undefined,
+  );
 }
 
 function lockName(id: string): string {

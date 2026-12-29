@@ -1,8 +1,9 @@
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 import { standing } from "./account.js";
 import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
-import type { Entry, Library } from "./library.js";
+import { type Entry, type Library, type Synced, unsynced } from "./library.js";
 import { addEmpty, addFile, fileOf } from "./session.js";
+import type { Sync } from "./sync.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -14,19 +15,36 @@ export function shownAs({ title, opening }: Pick<Entry, "title" | "opening">): s
 
 export function Documents(props: {
   library: Library;
+  sync: Sync;
   entries: Entry[];
   note: string | undefined;
   open: (id: string) => void;
 }) {
   const [entries, setEntries] = createSignal<Entry[]>(() => props.entries);
   const [message, setMessage] = createSignal<string | undefined>(() => props.note);
+  const [synced, setSynced] = createSignal(new Map<string, Synced>());
+  const [account, setAccount] = createSignal(() => props.sync.signedIn());
   const [accounts, setAccounts] = createSignal(false);
   let picker: HTMLInputElement | undefined;
 
   const kept = createMemo(() => entries().filter((e) => e.deletedAt === undefined));
   const deleted = createMemo(() => entries().filter((e) => e.deletedAt !== undefined));
 
-  const refresh = async () => setEntries(await props.library.list());
+  const refresh = async () => {
+    const [list, known] = await Promise.all([props.library.list(), props.library.allSynced()]);
+    setEntries(list);
+    setSynced(known);
+    setAccount(props.sync.signedIn());
+  };
+
+  // spec: SYN#uploading
+  const state = (entry: Entry): string | undefined => {
+    if (!account()) return undefined;
+    const known = synced().get(entry.id);
+    if (known && known.account !== account()) return "not in this account";
+    if (known?.conflict) return "changed in two places";
+    return unsynced(entry, known) ? "not uploaded yet" : undefined;
+  };
 
   /** Does something that can fail, says so if it does, and shows what changed. */
   const attempt = async (action: () => Promise<string | void>) => {
@@ -36,14 +54,26 @@ export function Documents(props: {
       setMessage(error instanceof Error ? error.message : String(error));
     }
     await refresh();
+    props.sync.push();
   };
 
   onSettled(() => {
     // spec: ACC#identity
-    void standing().then((now) => setAccounts(now !== "no accounts" && now !== "unreachable"));
+    if (account()) setAccounts(true);
+    else {
+      void standing().then((now) => {
+        setAccounts(now !== "no accounts" && now !== "unreachable");
+        props.sync.stands(now);
+      });
+    }
+    void refresh();
+    const unwatch = props.library.watch(refresh);
     // Other tabs may have changed documents while this one was out of sight.
     document.addEventListener("visibilitychange", refresh);
-    return () => document.removeEventListener("visibilitychange", refresh);
+    return () => {
+      unwatch();
+      document.removeEventListener("visibilitychange", refresh);
+    };
   });
 
   const start = () => attempt(async () => props.open(await addEmpty(props.library)));
@@ -102,6 +132,12 @@ export function Documents(props: {
         </div>
       </Show>
       <main class="documents">
+        <Show when={props.sync.lapsed() && !account()}>
+          <p class="hint">
+            You've been signed out, so your documents aren't being uploaded.{" "}
+            <a href="#account">Sign in again</a>
+          </p>
+        </Show>
         <Show when={kept().length === 0}>
           <p class="hint">No documents yet.</p>
         </Show>
@@ -112,6 +148,12 @@ export function Documents(props: {
                 <a class={{ untitled: entry().title === "" }} href={`#${entry().id}`}>
                   {shownAs(entry())}
                 </a>
+                <Show when={entry().other}>
+                  <span class="note">other version</span>
+                </Show>
+                <Show when={state(entry())}>
+                  <span class="note">{state(entry())}</span>
+                </Show>
                 <span class="edited">{when.format(entry().editedAt)}</span>
                 <span class="actions">
                   <button class="quiet" onClick={() => save(entry())}>
