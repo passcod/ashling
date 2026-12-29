@@ -48,7 +48,7 @@ Already settled, by the author or by the [design notes](../../../docs/design-not
 
 ### One device at a time
 
-- While online, a document open for writing on one device is read only on the others, which follow along. Any of them can take over writing.
+- While online, a document being written on one device is read only on the others, which follow along. Any of them can take over writing. The first to type is the one writing, so having a document open in two places costs nothing.
 - While offline, nothing enforces that. If the document changed elsewhere in the meantime, uploading is refused, and the author chooses which version to carry on with.
 - Proposed: the version not chosen is kept as a separate document, so that choosing wrongly loses nothing.
 
@@ -107,7 +107,7 @@ The cost of each keystroke still grows with the document: about 28 ms each in a 
 4. The server, deployed to Fly.io and serving the editor. The app, its token and the domain are set up, so every push to main deploys it. Done.
 5. The home page and privacy policy, before anyone is invited. Invites, passkeys and accounts. Built and [specified](../../specs/server/accounts.md). Done.
 6. Uploading, fetching and conflicts, as [specified](../../specs/document/syncing.md). Done.
-7. One device writing at a time: following along as it's written, and taking over. Until then, writing in the same document on two devices at once is a conflict.
+7. One device writing at a time: following along as it's written, and taking over, as [specified](../../specs/document/syncing.md#writing). Done.
 8. Daily backups, and removing deleted documents after 30 days even if no device opens the editor.
 
 ## Open questions

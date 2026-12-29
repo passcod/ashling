@@ -29,6 +29,24 @@ While the editor is in view and connected, a change uploaded from one device MUS
 A fetched version MUST only replace the one in the browser when that has no changes of its own waiting to be uploaded.
 A fetched version that can't be read in full MUST NOT replace anything.
 
+## Writing
+
+While connected, at most one place can write in a document at a time: the first to change it, until it closes the document, goes out of view or loses its connection.
+Having a document open MUST NOT by itself stop another place from writing in it.
+A place is one tab of one browser.
+
+Everywhere else that has the document open MUST follow along: it MUST show each change within about a second of it being made, MUST NOT let the document be changed, and MUST say why.
+Following MUST NOT depend on the changes being [uploaded](#uploading), and what is followed MUST NOT count as uploaded.
+
+The author MUST be able to take over writing from anywhere that follows.
+The place that was writing MUST first stop, and hand over everything written there.
+If it doesn't answer within about 8 seconds, the author takes over regardless, carrying on from what was last shown.
+
+Changes made in a place before it started following MUST be kept there, and MUST NOT be uploaded while another place is writing.
+Once nobody else is, they're uploaded, or are a [conflict](#conflicts).
+
+Without a connection the author can write anywhere, and changes made in two places are a [conflict](#conflicts).
+
 ## Conflicts
 
 An upload MUST be refused if the document in the account isn't the version the changes were made to.
