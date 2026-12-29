@@ -18,7 +18,9 @@ export interface Page {
   sync: RecordingSync;
   editor: () => Editor | undefined;
   /** Puts a transcript in the text. Returns why, if it can't be. */
-  insert: (at: number, transcript: string, marks: Aside[]) => string | undefined;
+  insert: (at: number, transcript: string) => string | undefined;
+  /** Marks what isn't meant for the text in a transcript put in. Returns why, if it can't. */
+  mark: (transcript: string, marks: Aside[]) => string | undefined;
   /** Says whether there are recordings, which make even an empty document worth keeping. */
   want: (wanted: boolean) => void;
 }
@@ -94,14 +96,32 @@ export function createDictation(page: Page) {
 
   // spec: DIC#putting-a-transcript-in-the-document
   /** Returns whether it was. */
-  const place = (recording: Recording, transcript: string, marks: Aside[]): boolean => {
+  const place = (recording: Recording, transcript: string): boolean => {
     if (left) return false;
     const editor = page.editor();
     const at = editor?.held(recording.id) ?? editor?.cursor() ?? 0;
-    const refusal = page.insert(at, transcript, marks);
+    const refusal = page.insert(at, transcript);
     if (refusal === undefined) return true;
     setMessage(`${NOT_KEPT_IN} ${refusal}`);
     return false;
+  };
+
+  // spec: DIC#what-isnt-the-text
+  /** Marks what isn't meant for the text, once that is known. */
+  const mark = async (recording: Recording, transcript: string): Promise<void> => {
+    try {
+      const marks = recording.marks ?? (await findAsides(transcript));
+      if (!marks) return;
+      if (!recording.marks) {
+        await (await Recordings.all()).revise(recording.id, { marks });
+        page.sync.soon();
+      }
+      const refusal = left ? undefined : page.mark(transcript, marks);
+      if (refusal !== undefined) throw new Error(refusal);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      if (!left) setMessage(`Notes and instructions aren't marked this time. ${why}`);
+    }
   };
 
   // spec: DIC#transcription
@@ -121,18 +141,9 @@ export function createDictation(page: Page) {
         if (recording.transcript === undefined) {
           await recordings.revise(recording.id, { transcript });
         }
-        // spec: DIC#what-isnt-the-text
-        let { marks } = recording;
-        if (!marks) {
-          marks = await findAsides(transcript).catch((error: unknown) => {
-            const why = error instanceof Error ? error.message : String(error);
-            setMessage(`Notes and instructions aren't marked this time. ${why}`);
-            return undefined;
-          });
-          if (marks) await recordings.revise(recording.id, { marks });
-        }
-        if (place(recording, transcript, marks ?? [])) {
+        if (place(recording, transcript)) {
           await recordings.revise(recording.id, { document: page.document, placed: true });
+          void mark(recording, transcript);
         }
       } catch (error) {
         say(error);

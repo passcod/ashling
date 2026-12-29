@@ -134,9 +134,14 @@ impl Editor {
 		ops(self.doc.type_change(from, to, text, now as u64, side))
 	}
 
-	pub fn dictate(
+	pub fn dictate(&mut self, at: usize, transcript: &str, now: f64) -> Result<Ops, JsValue> {
+		let at = self.chars(at);
+		ops(self.doc.dictate(at, transcript, now as u64))
+	}
+
+	#[wasm_bindgen(js_name = markAsides)]
+	pub fn mark_asides(
 		&mut self,
-		at: usize,
 		transcript: &str,
 		marks: Asides,
 		now: f64,
@@ -145,8 +150,7 @@ impl Editor {
 			.iter()
 			.map(from_js)
 			.collect::<Result<Vec<Aside>, _>>()?;
-		let at = self.chars(at);
-		ops(self.doc.dictate(at, transcript, &marks, now as u64))
+		ops(self.doc.mark_asides(transcript, &marks, now as u64))
 	}
 
 	pub fn declare(
