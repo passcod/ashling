@@ -129,8 +129,40 @@ impl Document {
 	) -> Result<(), Refusal> {
 		self.require_editable()?;
 		let active = self.active_transformation()?;
+		self.replace_in(active, from, to, text, at, side)
+	}
+
+	/// The same in a layer the editor finished, wherever it is in the stack.
+	// spec: STK#active-layer
+	pub(crate) fn extend(
+		&mut self,
+		layer: LayerId,
+		from: usize,
+		to: usize,
+		text: &str,
+		at: u64,
+	) -> Result<(), Refusal> {
+		self.require_editable()?;
+		if !self.stack().contains(&layer) {
+			return Err(Refusal::NoSuchLayer);
+		}
+		if !self.layer(layer).finished {
+			return Err(Refusal::NotActive);
+		}
+		self.replace_in(layer, from, to, text, at, None)
+	}
+
+	fn replace_in(
+		&mut self,
+		target: LayerId,
+		from: usize,
+		to: usize,
+		text: &str,
+		at: u64,
+		side: Option<Side>,
+	) -> Result<(), Refusal> {
 		let ctx = self.ctx(true);
-		let t = ctx.active().expect("active layer");
+		let t = ctx.index_of(target).expect("in the stack");
 		let visible = ctx.visible_indices();
 		if from > to || to > visible.len() {
 			return Err(Refusal::OutOfRange);
@@ -157,6 +189,12 @@ impl Document {
 		let mut killed = Vec::new();
 		for &g in &visible[from..to] {
 			let a = self.atoms.at(g);
+			// Nothing above may depend on what goes.
+			if ctx.creator(a).is_some_and(|c| c > t)
+				|| ctx.layers[t + 1..].iter().any(|l| l.content.marks(a))
+			{
+				return Err(Refusal::NotActive);
+			}
 			if ctx.creator(a) == Some(t) {
 				killed.push(a);
 			} else {
@@ -182,7 +220,7 @@ impl Document {
 			floating,
 			revert: None,
 		};
-		let layer = self.layer_mut(active);
+		let layer = self.layer_mut(target);
 		apply_edit(&mut layer.content, &edit, true);
 		layer.push_edit(edit);
 		Ok(())

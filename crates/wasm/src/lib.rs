@@ -153,9 +153,22 @@ impl Editor {
 		ops(self.doc.type_change(from, to, text, now as u64, side))
 	}
 
-	pub fn dictate(&mut self, at: usize, transcript: &str, now: f64) -> Result<Ops, JsValue> {
+	pub fn dictate(
+		&mut self,
+		at: usize,
+		transcript: &str,
+		more: Option<Ts<LayerId>>,
+		now: f64,
+	) -> Result<Ops, JsValue> {
 		let at = self.chars(at);
-		ops(self.doc.dictate(at, transcript, now as u64))
+		let more = opt(more)?;
+		ops(self.doc.dictate(at, transcript, more, now as u64))
+	}
+
+	/// The layer of the transcript put in last.
+	#[wasm_bindgen(js_name = transcriptLayer)]
+	pub fn transcript_layer(&self) -> Result<Option<Ts<LayerId>>, JsValue> {
+		self.doc.transcript_layer().as_ref().map(to_js).transpose()
 	}
 
 	#[wasm_bindgen(js_name = markAsides)]

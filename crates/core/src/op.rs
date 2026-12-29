@@ -31,6 +31,14 @@ pub enum Op {
 		at: u64,
 		side: Option<Side>,
 	},
+	/// A change to a finished layer, which may have others above it.
+	Extend {
+		layer: LayerId,
+		from: usize,
+		to: usize,
+		text: String,
+		at: u64,
+	},
 	Declare {
 		from: usize,
 		to: usize,
@@ -76,6 +84,13 @@ impl Document {
 				at,
 				side,
 			} => self.replace(*from, *to, text, *at, *side),
+			Op::Extend {
+				layer,
+				from,
+				to,
+				text,
+				at,
+			} => self.extend(*layer, *from, *to, text, *at),
 			Op::Declare {
 				from,
 				to,

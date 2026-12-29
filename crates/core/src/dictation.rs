@@ -11,6 +11,10 @@ use crate::{
 	op::Op,
 };
 
+/// What the layers of a transcript are called.
+const TRANSCRIPT: &str = "Transcript";
+const FILLERS: &str = "Fillers";
+
 /// What an author says while dictating that isn't the text.
 // spec: DIC#what-isnt-the-text
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,10 +80,17 @@ pub fn sentences(transcript: &str) -> Vec<Range<usize>> {
 }
 
 impl Document {
-	/// Puts a transcript in the text at `at`, tidied in a layer above it. Returns the operations
-	/// to log.
+	/// Puts a transcript in the text at `at`, tidied in a layer above it. Where `more`
+	/// is the layer of an earlier part of the same transcript, it goes in the same layers. Returns
+	/// the operations to log.
 	// spec: DIC#putting-a-transcript-in-the-document
-	pub fn dictate(&mut self, at: usize, transcript: &str, now: u64) -> Result<Vec<Op>, Refusal> {
+	pub fn dictate(
+		&mut self,
+		at: usize,
+		transcript: &str,
+		more: Option<LayerId>,
+		now: u64,
+	) -> Result<Vec<Op>, Refusal> {
 		if !self.is_editable() {
 			return Err(Refusal::NotEditable);
 		}
@@ -103,18 +114,54 @@ impl Document {
 			spoken.push(' ');
 		}
 
-		let mut ops = vec![
-			finished_layer("Transcript", now),
-			change(at..at, spoken, now),
-		];
+		// Without its layer, such as in a fork that left it out, the rest starts anew.
+		let more = more.filter(|l| self.stack().contains(l) && self.layer(*l).finished);
+		let mut ops = Vec::new();
+		let next = LayerId(self.layers.len() as u32);
+		let layer = more.unwrap_or_else(|| {
+			ops.push(finished_layer(TRANSCRIPT, now));
+			next
+		});
+		ops.push(extend(layer, at..at, spoken, now));
 		let fillers = without_fillers(transcript);
 		if !fillers.is_empty() {
-			ops.push(finished_layer("Fillers", now));
+			let tidied = more.and_then(|l| self.tidied(l)).unwrap_or_else(|| {
+				ops.push(finished_layer(FILLERS, now));
+				LayerId(next.0 + u32::from(more.is_none()))
+			});
 			for (range, text) in fillers.into_iter().rev() {
-				ops.push(change(start + range.start..start + range.end, text, now));
+				let range = start + range.start..start + range.end;
+				ops.push(extend(tidied, range, text, now));
 			}
 		}
 		self.run(ops)
+	}
+
+	/// The layer of the transcript put in last.
+	pub fn transcript_layer(&self) -> Option<LayerId> {
+		self.stack()
+			.iter()
+			.copied()
+			.rev()
+			.find(|&l| self.is_finished(l, TRANSCRIPT))
+	}
+
+	fn is_finished(&self, layer: LayerId, name: &str) -> bool {
+		let layer = self.layer(layer);
+		layer.finished && layer.name.as_deref() == Some(name)
+	}
+
+	/// The layer that leaves out a transcript's fillers, if it has any.
+	fn tidied(&self, transcript: LayerId) -> Option<LayerId> {
+		let above = self
+			.stack()
+			.iter()
+			.copied()
+			.skip_while(|&l| l != transcript);
+		above
+			.skip(1)
+			.take_while(|&l| !self.is_finished(l, TRANSCRIPT))
+			.find(|&l| self.is_finished(l, FILLERS))
 	}
 
 	// spec: DIC#what-isnt-the-text
@@ -195,9 +242,10 @@ impl Document {
 		self.run(ops)
 	}
 
-	/// How much of the text is before each character of the latest transcript that says this, and
+	/// How much of the text is before each character of the latest place a transcript says this, and
 	/// how much is before what follows it.
 	fn transcribed(&self, transcript: &str) -> Option<Vec<(usize, usize)>> {
+		let wanted: Vec<char> = transcript.chars().collect();
 		let ctx = self.ctx(false);
 		let layer = ctx.layers.iter().rev().find_map(|layer| {
 			let Content::Transformation { created, .. } = &layer.content else {
@@ -208,9 +256,12 @@ impl Document {
 			}
 			let order = ctx.atoms.order().iter().copied();
 			let said: Vec<AtomId> = order.filter(|a| created.contains(a)).collect();
-			let text = ctx.atoms.text(said.iter().copied());
-			let spaces = text.chars().take_while(|c| c.is_whitespace()).count();
-			(text.trim() == transcript).then(|| said[spaces..].to_vec())
+			let last = said.len().checked_sub(wanted.len())?;
+			let found = (0..=last).rev().find(|&from| {
+				let here = said[from..].iter().map(|&a| ctx.atoms.char(a));
+				wanted.iter().copied().eq(here.take(wanted.len()))
+			})?;
+			Some(said[found..found + wanted.len()].to_vec())
 		})?;
 		let shown = ctx.visible_indices();
 		let place = |&a: &AtomId| {
@@ -218,8 +269,7 @@ impl Document {
 			let before = |index| shown.partition_point(|&i| i < index);
 			(before(index), before(index + 1))
 		};
-		let length = transcript.chars().count();
-		Some(layer[..length].iter().map(place).collect())
+		Some(layer.iter().map(place).collect())
 	}
 }
 
@@ -237,13 +287,13 @@ fn finished_layer(name: &str, at: u64) -> Op {
 	}
 }
 
-fn change(range: Range<usize>, text: String, at: u64) -> Op {
-	Op::Change {
+fn extend(layer: LayerId, range: Range<usize>, text: String, at: u64) -> Op {
+	Op::Extend {
+		layer,
 		from: range.start,
 		to: range.end,
 		text,
 		at,
-		side: None,
 	}
 }
 
@@ -343,7 +393,7 @@ mod tests {
 
 	fn dictated(transcript: &str) -> Document {
 		let mut doc = Document::new();
-		doc.dictate(0, transcript, 1).expect("dictated");
+		doc.dictate(0, transcript, None, 1).expect("dictated");
 		doc
 	}
 
@@ -407,7 +457,7 @@ mod tests {
 		assert_eq!(doc.undo_edit(), Err(Refusal::NothingToUndo));
 		doc.change_state(fillers, false, false).expect("unapplied");
 		assert_eq!(doc.view().text, transcript);
-		assert_eq!(doc.dictate(0, "No.", 3), Err(Refusal::NotEditable));
+		assert_eq!(doc.dictate(0, "No.", None, 3), Err(Refusal::NotEditable));
 
 		let saved = doc.save().expect("saved");
 		assert_eq!(Document::restore(&saved).as_ref(), Ok(&doc));
@@ -434,7 +484,9 @@ mod tests {
 		] {
 			let mut doc = Document::new();
 			doc.type_change(0, 0, text, 1, None).expect("typed");
-			let ops = doc.dictate(at, "It was, um, cold.\n", 2).expect("dictated");
+			let ops = doc
+				.dictate(at, "It was, um, cold.\n", None, 2)
+				.expect("dictated");
 			assert_eq!(doc.view().text, written);
 			assert_eq!(doc.stack().len(), 3);
 
@@ -486,7 +538,7 @@ mod tests {
 				})
 			})
 			.collect();
-		doc.dictate(at, &transcript, 1).expect("dictated");
+		doc.dictate(at, &transcript, None, 1).expect("dictated");
 		// What is written before the marks are ready moves the transcript.
 		doc.type_change(at, at, "So. ", 2, None).expect("typed");
 		let ops = doc.mark_asides(&transcript, &marks, 3).expect("marked");
@@ -549,6 +601,74 @@ mod tests {
 				("Retakes".to_owned(), vec!["He, he left.".to_owned()]),
 			]
 		);
+	}
+
+	// spec: DIC#writing-while-recording
+	#[test]
+	fn passages_share_layers_whatever_is_written_meanwhile() {
+		let mut doc = Document::new();
+		doc.type_change(0, 0, "Before. After.", 0, None)
+			.expect("typed");
+		doc.dictate(8, "One.", None, 1).expect("dictated");
+		let layer = doc.transcript_layer();
+		assert_eq!(doc.view().text, "Before. One. After.");
+		doc.type_change(0, 6, "Then", 2, None).expect("typed");
+		doc.dictate(11, "Um, two, uh, three.", layer, 3)
+			.expect("dictated");
+		assert_eq!(doc.view().text, "Then. One. Two three. After.");
+		let end = "Then. One. Two three. ".len();
+		doc.type_change(end - 1, end - 1, " Mine.", 4, None)
+			.expect("typed");
+		doc.dictate(end - 1, "Um, four.", layer, 5)
+			.expect("dictated");
+		assert_eq!(doc.view().text, "Then. One. Two three. Four. Mine. After.");
+		assert_eq!(doc.transcript_layer(), layer);
+
+		let layers = doc.view().layers;
+		let named = |name| {
+			layers
+				.iter()
+				.filter(|l| l.label == name)
+				.collect::<Vec<_>>()
+		};
+		assert_eq!((named("Transcript").len(), named("Fillers").len()), (1, 1));
+		assert!(!named("Fillers")[0].active);
+		let removed: Vec<_> = named("Fillers")[0]
+			.areas
+			.iter()
+			.map(|a| &*a.input)
+			.collect();
+		assert_eq!(removed, ["Um, t", ", uh,", "Um, f"]);
+
+		let marks = [Aside {
+			from: 0,
+			to: 9,
+			kind: AsideKind::Note,
+		}];
+		doc.mark_asides("Um, four.", &marks, 6).expect("marked");
+		assert_eq!(areas(&doc)[0].1, ["Four."]);
+
+		// Another recording starts its own.
+		doc.dictate(0, "Five.", None, 7).expect("dictated");
+		assert_ne!(doc.transcript_layer(), layer);
+
+		doc.undo_edit()
+			.expect_err("nothing of the author's in the active layer");
+		let saved = Document::restore(&doc.save().expect("saved")).expect("restored");
+		assert_eq!(saved.view(), doc.view());
+	}
+
+	// spec: STK#active-layer
+	#[test]
+	fn a_finished_layer_cant_be_made_to_change_what_is_above_it() {
+		let mut doc = dictated("One two.");
+		let layer = doc.transcript_layer().expect("a transcript");
+		doc.type_change(4, 4, "and ", 2, None).expect("typed");
+		let refused = doc.apply(&extend(layer, 0..6, String::new(), 3));
+		assert_eq!(refused, Err(Refusal::NotActive));
+		let own = doc.active_layer().expect("active");
+		let refused = doc.apply(&extend(own, 0..0, "x".into(), 3));
+		assert_eq!(refused, Err(Refusal::NotActive));
 	}
 
 	proptest! {
