@@ -128,6 +128,9 @@ impl Sorter {
 
 #[derive(Deserialize)]
 struct Said {
+	/// What was said just before, which isn't sorted.
+	#[serde(default)]
+	before: String,
 	transcript: String,
 }
 
@@ -145,8 +148,9 @@ pub(crate) fn routes(sorter: Option<Sorter>) -> Router<Accounts> {
 	})
 }
 
-fn passages(sentences: &[String]) -> Vec<Passage> {
-	(0..sentences.len())
+/// Those before `start` are only shown.
+fn passages(sentences: &[String], start: usize) -> Vec<Passage> {
+	(start..sentences.len())
 		.step_by(AT_ONCE)
 		.map(|first| {
 			let end = sentences.len().min(first + AT_ONCE);
@@ -160,12 +164,18 @@ fn passages(sentences: &[String]) -> Vec<Passage> {
 		.collect()
 }
 
+fn split(said: &str) -> Vec<String> {
+	let chars: Vec<char> = said.chars().collect();
+	let ranges = sentences(said).into_iter();
+	ranges.map(|range| chars[range].iter().collect()).collect()
+}
+
 // spec: DIC#what-isnt-the-text
 async fn find(
 	State(accounts): State<Accounts>,
 	Extension(sorter): Extension<Sorter>,
 	jar: CookieJar,
-	Json(Said { transcript }): Json<Said>,
+	Json(Said { before, transcript }): Json<Said>,
 ) -> Result<Json<Marked>, Refused> {
 	let (session, _) = accounts.signed_in(&jar).await?;
 	let first = async || accounts.0.records.first_account().await?.ok_or(UNAVAILABLE);
@@ -174,15 +184,14 @@ async fn find(
 	}
 
 	let ranges = sentences(&transcript);
-	let chars: Vec<char> = transcript.chars().collect();
-	let said: Vec<String> = ranges
-		.iter()
-		.map(|range| chars[range.clone()].iter().collect())
-		.collect();
-	if said.is_empty() {
+	let mut said = split(&before);
+	let start = said.len().min(BEFORE);
+	said.drain(..said.len() - start);
+	said.extend(split(&transcript));
+	if ranges.is_empty() {
 		return Ok(Json(Marked { marks: Vec::new() }));
 	}
-	let sorted = sorter.sort.sort(passages(&said));
+	let sorted = sorter.sort.sort(passages(&said, start));
 	let kinds = match tokio::time::timeout(PATIENCE, sorted).await {
 		Ok(Ok(kinds)) => kinds,
 		Ok(Err(why)) => {

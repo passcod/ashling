@@ -7,7 +7,7 @@ use axum::{
 	body::Body,
 	extract::{Query, State},
 	http::{HeaderMap, HeaderValue, StatusCode, header},
-	routing::post,
+	routing::{any, post},
 };
 use axum_extra::extract::CookieJar;
 use reqwest::{
@@ -18,7 +18,10 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 use webauthn_rs::prelude::Url;
 
-use crate::accounts::{Accounts, Refused};
+use crate::{
+	accounts::{Accounts, Refused},
+	live,
+};
 
 const MODEL: &str = "scribe_v3";
 /// About twenty minutes as an uncompressed file, or most of a day as browsers record it.
@@ -58,7 +61,9 @@ const FAILED: Refused = Refused(
 pub struct Transcriber {
 	client: Client,
 	address: Url,
-	key: HeaderValue,
+	/// The same for sound as it is made.
+	pub(crate) live: Url,
+	pub(crate) key: HeaderValue,
 }
 
 impl Transcriber {
@@ -66,12 +71,20 @@ impl Transcriber {
 	pub fn new(service: Url, key: &str) -> Result<Self, Box<dyn std::error::Error>> {
 		let mut key = HeaderValue::from_str(key)?;
 		key.set_sensitive(true);
+		let mut live = service.join("/v1/speech-to-text/realtime")?;
+		let scheme = if service.scheme() == "http" {
+			"ws"
+		} else {
+			"wss"
+		};
+		live.set_scheme(scheme).map_err(|()| "not a web address")?;
 		Ok(Self {
 			client: Client::builder()
 				.connect_timeout(Duration::from_secs(10))
 				.read_timeout(PATIENCE)
 				.build()?,
 			address: service.join("/v1/speech-to-text")?,
+			live,
 			key,
 		})
 	}
@@ -93,11 +106,12 @@ pub(crate) fn routes(transcriber: Option<Transcriber>) -> Router<Accounts> {
 	transcriber.map_or_else(Router::new, |transcriber| {
 		Router::new()
 			.route("/transcripts", post(transcribe))
+			.route("/transcripts/live", any(live::listen))
 			.layer(Extension(transcriber))
 	})
 }
 
-fn names(lines: &str) -> Result<Vec<String>, Refused> {
+pub(crate) fn names(lines: &str) -> Result<Vec<String>, Refused> {
 	let names: Vec<String> = lines
 		.lines()
 		.map(str::trim)

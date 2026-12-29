@@ -5,10 +5,11 @@ use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Transcriber};
 use axum::{
 	Router,
 	body::Body,
+	extract::{RawQuery, WebSocketUpgrade, ws},
 	http::{HeaderMap, Request, StatusCode, header},
-	routing::post,
+	routing::{any, post},
 };
-use futures_util::future::BoxFuture;
+use futures_util::{SinkExt, StreamExt, future::BoxFuture};
 use http_body_util::BodyExt;
 use object_store::{ObjectStore, ObjectStoreExt, memory::InMemory, path::Path as Key};
 use passkey::{
@@ -23,6 +24,7 @@ use passkey_types::{
 use public_suffix::PublicSuffixList;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest};
 use tower::ServiceExt;
 use webauthn_rs::prelude::{Url, Uuid};
 
@@ -961,6 +963,10 @@ async fn what_isnt_the_text_is_found_for_the_first_account_only() {
 	let found = one.ask(&server, "POST", address, said).await;
 	let marks = json!([{ "from": 81, "to": 83, "kind": "note" }]);
 	assert_eq!(found.body["marks"], marks);
+	let more = json!({ "before": "What? ".repeat(9), "transcript": "No. Why?" });
+	let found = one.ask(&server, "POST", address, more).await;
+	let marks = json!([{ "from": 4, "to": 8, "kind": "note" }]);
+	assert_eq!(found.body["marks"], marks);
 	let nothing = one.ask(&server, "POST", address, json!({ "transcript": " " }));
 	assert_eq!(nothing.await.body["marks"], json!([]));
 	let failed = one.ask(
@@ -970,4 +976,115 @@ async fn what_isnt_the_text_is_found_for_the_first_account_only() {
 		json!({ "transcript": "To fail." }),
 	);
 	assert_eq!(failed.await.status, StatusCode::BAD_GATEWAY);
+}
+
+/// Hears each byte of sound as a letter, and settles on it when told to.
+async fn hears(
+	headers: HeaderMap,
+	RawQuery(query): RawQuery,
+	upgrade: WebSocketUpgrade,
+) -> axum::response::Response {
+	assert_eq!(headers["xi-api-key"], "the key");
+	let query = query.expect("query");
+	assert!(
+		query.contains("model_id=scribe_v3_live&audio_format=pcm_16000"),
+		"{query}"
+	);
+	assert!(query.contains("keyterms=Ba+Sing+Se"), "{query}");
+	upgrade.on_upgrade(async |mut socket| {
+		let mut heard = String::new();
+		while let Some(Ok(ws::Message::Text(said))) = socket.next().await {
+			let said: Value = serde_json::from_str(&said).expect("JSON");
+			let sound = said["audio_base_64"].as_str().expect("sound");
+			let sound = data_encoding::BASE64
+				.decode(sound.as_bytes())
+				.expect("base64");
+			assert_eq!(said["sample_rate"], 16000);
+			if sound.contains(&b'!') {
+				let refusal = json!({ "message_type": "quota_exceeded", "error": "secret" });
+				let _ = socket.send(refusal.to_string().into()).await;
+				return;
+			}
+			heard.push_str(std::str::from_utf8(&sound).expect("letters"));
+			let settled = said["commit"] == true;
+			let kind = if settled {
+				"committed_transcript"
+			} else {
+				"partial_transcript"
+			};
+			let answer = json!({ "message_type": kind, "text": heard }).to_string();
+			socket.send(answer.into()).await.expect("sent");
+			if settled {
+				heard.clear();
+			}
+		}
+	})
+}
+
+// spec: DIC#writing-while-recording
+#[tokio::test]
+async fn sound_is_heard_as_it_is_made() {
+	let service = Router::new().route("/v1/speech-to-text/realtime", any(hears));
+	let server = Server::transcribing(service).await;
+	let mut device = Device::new();
+	device.create(&server, &server.code().await).await;
+	let listener = TcpListener::bind("127.0.0.1:0").await.expect("port");
+	let address = listener.local_addr().expect("address");
+	let routes = server.routes.clone();
+	tokio::spawn(async move { axum::serve(listener, routes).await });
+
+	let connect = async |rate: u32, cookie: Option<&str>, site: &str| {
+		let address =
+			format!("ws://{address}/api/transcripts/live?rate={rate}&names=Meng%0ABa+Sing+Se");
+		let mut request = address.into_client_request().expect("request");
+		request
+			.headers_mut()
+			.insert("sec-fetch-site", site.parse().expect("site"));
+		if let Some(cookie) = cookie {
+			request
+				.headers_mut()
+				.insert(header::COOKIE, cookie.parse().expect("cookie"));
+		}
+		tokio_tungstenite::connect_async(request).await
+	};
+	let cookie = device.cookie.as_deref();
+	for (rate, cookie, site, status) in [
+		(16000, None, "same-origin", StatusCode::UNAUTHORIZED),
+		(16000, cookie, "cross-site", StatusCode::FORBIDDEN),
+		(12345, cookie, "same-origin", StatusCode::BAD_REQUEST),
+	] {
+		let refused = connect(rate, cookie, site).await.expect_err("refused");
+		let tungstenite::Error::Http(refused) = refused else {
+			panic!("{refused}");
+		};
+		assert_eq!(refused.status(), status);
+	}
+
+	let (mut socket, _) = connect(16000, cookie, "same-origin")
+		.await
+		.expect("connected");
+	let mut hear = async |say: Message| {
+		socket.send(say).await.expect("sent");
+		match socket.next().await.expect("an answer").expect("an answer") {
+			Message::Text(text) => serde_json::from_str(&text).expect("JSON"),
+			Message::Close(Some(why)) => json!(u16::from(why.code)),
+			other => panic!("{other}"),
+		}
+	};
+	let sound = |sound: &'static str| Message::Binary(sound.as_bytes().into());
+	assert_eq!(
+		hear(sound("he")).await,
+		json!({ "heard": "he", "settled": false })
+	);
+	assert_eq!(
+		hear(sound("llo")).await,
+		json!({ "heard": "hello", "settled": false })
+	);
+	let settle = hear(Message::Text("settle".into())).await;
+	assert_eq!(settle, json!({ "heard": "hello", "settled": true }));
+	assert_eq!(
+		hear(sound("yes")).await,
+		json!({ "heard": "yes", "settled": false })
+	);
+	assert_eq!(hear(sound("!")).await, json!(4000));
 }

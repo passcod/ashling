@@ -39,6 +39,9 @@ enum Command {
 		/// The key to ElevenLabs, for transcribing. Without it, recordings can't be transcribed.
 		#[arg(long, env = "ELEVENLABS_API_KEY", hide_env_values = true)]
 		elevenlabs_api_key: Option<String>,
+		/// Where ElevenLabs is, or something standing in for it.
+		#[arg(long, default_value = ELEVENLABS)]
+		elevenlabs: Url,
 		/// A GitHub token that can use Copilot, for marking what isn't meant for the text. Only the
 		/// first account gets to use it.
 		#[arg(
@@ -111,6 +114,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			storage,
 			in_memory,
 			elevenlabs_api_key,
+			elevenlabs,
 			copilot_github_token,
 			copilot_runtime,
 		} => {
@@ -122,7 +126,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 				storage.accounts()?
 			};
 			let transcriber = elevenlabs_api_key
-				.map(|key| Transcriber::new(ELEVENLABS.parse()?, &key))
+				.map(|key| Transcriber::new(elevenlabs, &key))
 				.transpose()?;
 			let sorter = copilot_github_token
 				.zip(copilot_runtime)
