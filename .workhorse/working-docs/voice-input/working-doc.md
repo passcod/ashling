@@ -92,20 +92,37 @@ AssemblyAI uses some customers' files for training unless they opt out.
 They answer yes or no, pick one of several options, or rate on a scale, each with a probability, about one piece of text.
 They can't write text, which suits the rule that AI doesn't write here, and the probability is what allows leaving things alone when unsure.
 
-- Not tried: they need a GitHub token from a Copilot user, and can't be reached from the development environment.
+- Tried on the author's computer, with their own Copilot sign-in. Two models were offered: GPT-6 Luna Decisions, the default, and Microsoft-Decision-1.1. Both take 32 questions and 256 KiB a request, and answered in about 0.4 seconds.
 - The token can be a fine-grained personal access token owned by a personal account, with the "Copilot Requests" permission.
 - The only documented way in is GitHub's SDK, which exists for Rust and runs a copy of the Copilot runtime. That took about 275 MB of disk with the Node version, and about 55 MB more memory when idle. The server has 256 MB of memory, so it might fit, and its image would grow a lot.
 - The SDK marks them as experimental.
 - Using one person's Copilot for other people's documents may not be allowed; the terms haven't been read.
 
+The transcript of the author's recording was split into 105 sentences, 37 of them not story, and each was sorted into the kinds above, with the sentences around it in view.
+
+| | Luna | Microsoft |
+| --- | --- | --- |
+| Right kind | 99 | 96 |
+| Story mistaken for something else, of 68 | 0 | 6 |
+| Something else mistaken for story, of 37 | 4 | 2 |
+| Wrong among answers with a confidence of 0.7 or more | 0 of 87 | 1 of 84 |
+
+- Luna fails in the safer direction: what it misses is a note left in the text, not story taken for a note.
+- Its four misses were all short or unsure (confidence under 0.6), and each lay between two notes. Asking about runs of sentences, or letting unsure ones follow their neighbours, may catch them.
+- Three sentences held an aside inside the story. Sorting whole sentences can't separate those.
+- For "like", both were worse than the comma rule: Luna called every one a filler, including "just like it", at 0.98.
+- For repeats, Luna got 10 of 13 and Microsoft 11, where calling every one a stumble gets 8. Luna was sure, and wrong, about "No, no" and "I, I" in dialogue. Neither is good enough to remove a repeat unseen.
+
+This is one recording by one author, and the kinds were thought up from the same recording, so another recording is needed before trusting the numbers.
+
 ## Approach being considered
 
 1. Recognise the whole recording verbatim, with vocabulary.
 2. Find candidates by rule, without AI: "um" and "uh", a word or phrase said twice, spoken punctuation, long pauses.
-3. Ask a decision model only about the doubtful ones: is this repeat a stumble, or meant (dialogue, emphasis)? Is this "comma" punctuation, or the word? Is this sentence prose, or a note to self?
-4. Make each kind a layer of its own, leaving out what is unsure.
+3. Ask a decision model which sentences are notes, instructions and markers, and mark those in a classification layer.
+4. Make each kind a layer of its own. Repeats inside dialogue are left alone.
 
-The rules alone would handle most fillers, which also gives a mode with no AI after recognition.
+The rules and the marks are separate, which also gives a mode with no AI after recognition.
 
 ## Open questions
 
