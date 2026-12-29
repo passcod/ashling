@@ -27,6 +27,7 @@ How typed changes group into areas MUST depend only on their positions, not on t
 The author MUST be able to start a new layer at any time, choosing its kind and, for a classification layer, whether it is fixed or floating, and optionally naming it.
 A layer started without a name MUST be labelled with the time it was started.
 The first change typed an hour or more after the last edit to the active layer MUST start a new transformation layer.
+So MUST the first change typed when the active layer is one the editor finished, such as for a [transcript](../voice/dictation.md#putting-a-transcript-in-the-document).
 Reloading the document MUST NOT start a new layer.
 
 ## Declaring areas
@@ -44,5 +45,5 @@ Text inserted with the cursor inside the boundary MUST become part of the floati
 ## Undo and redo
 
 The editor MUST keep the individual edits made in the active layer as that layer's edit history.
-Undo and redo MUST act on the active layer's edit history only.
+Undo and redo MUST act on the active layer's edit history only, and MUST NOT act on a layer the editor finished.
 Undoing every edit in the active layer MUST leave it without areas.

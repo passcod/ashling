@@ -241,8 +241,8 @@ impl Document {
 			marks,
 			boundaries,
 			layers,
-			can_undo: editable && active.is_some_and(|l| l.done > 0),
-			can_redo: editable && active.is_some_and(|l| l.done < l.history.len()),
+			can_undo: editable && active.is_some_and(|l| !l.finished && l.done > 0),
+			can_redo: editable && active.is_some_and(|l| !l.finished && l.done < l.history.len()),
 		}
 	}
 

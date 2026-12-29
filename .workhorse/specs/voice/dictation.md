@@ -4,11 +4,11 @@ id: DIC
 
 # Dictation
 
-Applies to recording the author's voice, turning a recording into text, and the document made from that text.
+Applies to recording the author's voice in a document, turning a recording into text, and putting that text in the document.
 
 ## Recording
 
-The author MUST be able to record their voice in the editor, whether or not they are signed in or have a connection.
+The author MUST be able to record their voice while a document is open, and to keep writing in it meanwhile, whether or not they are signed in or have a connection.
 The editor MUST save a recording as it is made, so that closing the editor or losing power loses no more than its last few seconds.
 Where part of a recording can't be saved, the editor MUST tell the author, and MUST keep trying to save it.
 Recording MUST go on until the author stops it or leaves it, however long they are silent.
@@ -19,14 +19,15 @@ The editor SHOULD ask the browser not to filter noise or echoes out of a recordi
 ## Recordings
 
 A recording MUST be kept until the author deletes it, whatever happens to its transcription.
-The editor MUST list the recordings in the browser with the latest first, and the author MUST be able to play, save to a file and delete each.
-The author MUST be able to add a recording from an audio file.
+The editor MUST list a document's recordings with the document, the latest first, and the author MUST be able to play, save to a file and delete each.
+Recordings whose document is gone, or that never had one, MUST be listed with every document.
+The author MUST be able to add a recording to a document from an audio file.
 Recordings MUST stay in the browser they were made in, except to be transcribed when the author asks.
 The editor MUST tell the author that they do.
 
 ## Transcription
 
-A recording MUST be sent to be transcribed only when the author asks for that recording.
+A recording MUST be sent to be transcribed only when the author asks for that recording, which they MUST be able to do as they stop it.
 The server MUST refuse to transcribe for anyone who isn't signed in.
 The server MUST NOT keep recordings or transcripts, and MUST NOT write their contents to its logs.
 The credentials for a speech recognition service MUST NOT be given to browsers.
@@ -37,12 +38,21 @@ These MUST only be used as hints: the editor MUST NOT replace anything in a tran
 
 Where a recording can't be transcribed, the editor MUST say why, and the author MUST be able to try again.
 
-## Document from a transcript
+## Putting a transcript in the document
 
-Transcribing a recording MUST make a new document, and MUST NOT change any document already there.
-The whole transcript, exactly as recognised, MUST be the document's first [layer](../overview.md#layer).
+A recording made in a document belongs to it, and its transcript MUST go in that document.
+It MUST go where the cursor was when recording started, however the text around that place has changed since, and the editor MUST show that place until then.
+Transcripts of recordings made one after another at the same place MUST be put in in the order they were recorded.
+A recording transcribed later MUST have its transcript put in where the cursor is when the author asks.
+
+The whole transcript, as recognised, MUST go in a [layer](../overview.md#layer) of its own.
+The editor MUST set it apart with a space from a word it would otherwise run into.
+It MUST NOT change or remove any text already in the document.
 Anything the editor then tidies MUST be in layers above that one, so that the author can see and unapply it.
-The author's own changes MUST go into another layer again.
+The author's own changes MUST NOT go in any of these layers: the next one MUST start another layer.
+Undo MUST NOT act on them.
+
+Where a transcript can't be put in, because the document is closed, shows a [preview](../overview.md#preview) or is being written somewhere else, the editor MUST keep the transcript with the recording, and the author MUST be able to put it in later without having it transcribed again.
 
 ## Fillers
 

@@ -55,13 +55,6 @@ impl Editor {
 		Document::replay(&log).map(Self::from).map_err(refused)
 	}
 
-	/// Makes a document from what was heard in a recording.
-	pub fn dictated(transcript: &str, now: f64) -> Result<Editor, JsValue> {
-		Document::dictated(transcript, now as u64)
-			.map(Self::from)
-			.map_err(refused)
-	}
-
 	/// The document's whole state, checked to restore the same document.
 	pub fn save(&self) -> Result<String, JsError> {
 		self.doc.save().map_err(JsError::from)
@@ -137,6 +130,11 @@ impl Editor {
 		let side = opt(side)?;
 		let (from, to) = (self.chars(from), self.chars(to));
 		ops(self.doc.type_change(from, to, text, now as u64, side))
+	}
+
+	pub fn dictate(&mut self, at: usize, transcript: &str, now: f64) -> Result<Ops, JsValue> {
+		let at = self.chars(at);
+		ops(self.doc.dictate(at, transcript, now as u64))
 	}
 
 	pub fn declare(

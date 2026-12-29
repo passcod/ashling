@@ -20,6 +20,9 @@ pub enum Op {
 		floating: bool,
 		name: Option<String>,
 		at: u64,
+		/// See [`Layer::finished`](crate::layer::Layer::finished).
+		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+		finished: bool,
 	},
 	Change {
 		from: usize,
@@ -60,9 +63,12 @@ impl Document {
 				floating,
 				name,
 				at,
-			} => self
-				.new_layer(*kind, *floating, name.clone(), *at)
-				.map(drop),
+				finished,
+			} => {
+				let layer = self.new_layer(*kind, *floating, name.clone(), *at)?;
+				self.layer_mut(layer).finished = *finished;
+				Ok(())
+			}
 			Op::Change {
 				from,
 				to,
@@ -100,7 +106,7 @@ impl Document {
 	}
 
 	/// Applies operations as one: if any is refused, the document is left as it was.
-	fn run(&mut self, ops: Vec<Op>) -> Result<Vec<Op>, Refusal> {
+	pub(crate) fn run(&mut self, ops: Vec<Op>) -> Result<Vec<Op>, Refusal> {
 		if let [op] = ops.as_slice() {
 			self.apply(op)?;
 			return Ok(ops);
@@ -120,6 +126,7 @@ impl Document {
 			None => true,
 			Some(layer) if layer.content.kind() == Kind::Classification => true,
 			// spec: EDT#new-layers
+			Some(layer) if layer.finished => true,
 			Some(layer) => typed && layer.last_edit_at.is_some_and(|t| now >= t + IDLE),
 		}
 	}
@@ -133,6 +140,7 @@ impl Document {
 				floating: false,
 				name: None,
 				at: now,
+				finished: false,
 			});
 		}
 		ops.push(op);
@@ -189,6 +197,7 @@ impl Document {
 			floating,
 			name,
 			at: now,
+			finished: false,
 		}])
 	}
 

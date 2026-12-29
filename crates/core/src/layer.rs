@@ -138,6 +138,9 @@ pub struct Layer {
 	/// How many edits of the history are in effect; the rest can be redone.
 	pub done: usize,
 	pub last_edit_at: Option<u64>,
+	/// Whether the editor made it whole, so that the author's changes go in another.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub finished: bool,
 }
 
 impl Layer {
@@ -151,6 +154,7 @@ impl Layer {
 			history: Vec::new(),
 			done: 0,
 			last_edit_at: None,
+			finished: false,
 		}
 	}
 

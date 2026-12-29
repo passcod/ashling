@@ -1,4 +1,4 @@
-//! Documents made from transcripts of speech.
+//! Putting transcripts of speech in the text.
 
 use std::ops::Range;
 
@@ -9,33 +9,59 @@ use crate::{
 };
 
 impl Document {
-	/// Makes a document from a transcript, tidied in layers above it.
-	// spec: DIC#document-from-a-transcript
-	pub fn dictated(transcript: &str, now: u64) -> Result<Self, Refusal> {
-		let mut doc = Self::new();
-		if transcript.is_empty() {
-			return Ok(doc);
+	/// Puts a transcript in the text at `at`, tidied in a layer above it. Returns the operations
+	/// to log.
+	// spec: DIC#putting-a-transcript-in-the-document
+	pub fn dictate(&mut self, at: usize, transcript: &str, now: u64) -> Result<Vec<Op>, Refusal> {
+		if !self.is_editable() {
+			return Err(Refusal::NotEditable);
 		}
-		doc.apply(&new_layer(Some("Transcript"), now))?;
-		doc.apply(&change(0..0, transcript.to_owned(), now))?;
+		let transcript = transcript.trim();
+		if transcript.is_empty() {
+			return Err(Refusal::Empty);
+		}
+		let around = self.view().text;
+		let mut after = around.chars().skip(at);
+		let before = at.checked_sub(1).and_then(|i| around.chars().nth(i));
+		let mut spoken = String::with_capacity(transcript.len() + 2);
+		if before.is_some_and(|c| !c.is_whitespace() && !opens(c)) {
+			spoken.push(' ');
+		}
+		let start = at + spoken.len();
+		spoken.push_str(transcript);
+		if after
+			.next()
+			.is_some_and(|c| c.is_alphanumeric() || opens(c))
+		{
+			spoken.push(' ');
+		}
+
+		let mut ops = vec![
+			finished_layer("Transcript", now),
+			change(at..at, spoken, now),
+		];
 		let fillers = without_fillers(transcript);
 		if !fillers.is_empty() {
-			doc.apply(&new_layer(Some("Fillers"), now))?;
+			ops.push(finished_layer("Fillers", now));
 			for (range, text) in fillers.into_iter().rev() {
-				doc.apply(&change(range, text, now))?;
+				ops.push(change(start + range.start..start + range.end, text, now));
 			}
 		}
-		doc.apply(&new_layer(None, now))?;
-		Ok(doc)
+		self.run(ops)
 	}
 }
 
-fn new_layer(name: Option<&str>, at: u64) -> Op {
+fn opens(c: char) -> bool {
+	matches!(c, '“' | '‘' | '(' | '[' | '—')
+}
+
+fn finished_layer(name: &str, at: u64) -> Op {
 	Op::NewLayer {
 		kind: Kind::Transformation,
 		floating: false,
-		name: name.map(str::to_owned),
+		name: Some(name.to_owned()),
 		at,
+		finished: true,
 	}
 }
 
@@ -141,8 +167,14 @@ mod tests {
 
 	use super::*;
 
+	fn dictated(transcript: &str) -> Document {
+		let mut doc = Document::new();
+		doc.dictate(0, transcript, 1).expect("dictated");
+		doc
+	}
+
 	fn tidied(transcript: &str) -> String {
-		let doc = Document::dictated(transcript, 1).expect("document");
+		let doc = dictated(transcript);
 		doc.export().expect("computable")
 	}
 
@@ -184,26 +216,66 @@ mod tests {
 		}
 	}
 
-	// spec: DIC#document-from-a-transcript
+	// spec: DIC#putting-a-transcript-in-the-document
 	#[test]
-	fn the_transcript_is_beneath_the_tidying_and_the_authors_changes() {
+	fn the_authors_changes_go_above_the_transcript_and_the_tidying() {
 		let transcript = "Um, so it was, uh, cold.";
-		let mut doc = Document::dictated(transcript, 1).expect("document");
+		let mut doc = dictated(transcript);
+		assert!(!doc.view().can_undo);
+		assert_eq!(doc.undo_edit(), Err(Refusal::NothingToUndo));
+		doc.type_change(0, 0, "And ", 2, None).expect("typed");
 		let [_, fillers, own] = doc.stack()[..] else {
 			panic!("three layers");
 		};
-		doc.type_change(0, 0, "And ", 2, None).expect("typed");
 		assert_eq!(doc.active_layer(), Some(own));
 		doc.undo_edit().expect("undone");
+		assert_eq!(doc.undo_edit(), Err(Refusal::NothingToUndo));
 		doc.change_state(fillers, false, false).expect("unapplied");
 		assert_eq!(doc.view().text, transcript);
+		assert_eq!(doc.dictate(0, "No.", 3), Err(Refusal::NotEditable));
+
+		let saved = doc.save().expect("saved");
+		assert_eq!(Document::restore(&saved).as_ref(), Ok(&doc));
+	}
+
+	// spec: DIC#putting-a-transcript-in-the-document
+	#[test]
+	fn a_transcript_is_set_apart_from_what_is_around_it() {
+		for (text, at, written) in [
+			("He left.", 8, "He left. It was cold."),
+			(
+				"He left. She stayed.",
+				9,
+				"He left. It was cold. She stayed.",
+			),
+			(
+				"He left. She stayed.",
+				8,
+				"He left. It was cold. She stayed.",
+			),
+			("He left.\n", 9, "He left.\nIt was cold."),
+			("“”", 1, "“It was cold.”"),
+			("éé", 1, "é It was cold. é"),
+		] {
+			let mut doc = Document::new();
+			doc.type_change(0, 0, text, 1, None).expect("typed");
+			let ops = doc.dictate(at, "It was, um, cold.\n", 2).expect("dictated");
+			assert_eq!(doc.view().text, written);
+			assert_eq!(doc.stack().len(), 3);
+
+			let mut other = Document::new();
+			other.type_change(0, 0, text, 1, None).expect("typed");
+			for op in &ops {
+				other.apply(op).expect("followed");
+			}
+			assert_eq!(other, doc);
+		}
 	}
 
 	// spec: DIC#fillers
 	#[test]
 	fn a_transcript_without_fillers_has_no_layer_for_them() {
-		let doc = Document::dictated("It was cold.", 1).expect("document");
-		assert_eq!(doc.stack().len(), 2);
+		assert_eq!(dictated("It was cold.").stack().len(), 1);
 	}
 
 	proptest! {
@@ -220,6 +292,7 @@ mod tests {
 					.collect()
 			};
 			let spoken = parts.concat();
+			prop_assume!(!spoken.trim().is_empty());
 			let written = tidied(&spoken);
 			prop_assert_eq!(words(&spoken), words(&written));
 			let left = written

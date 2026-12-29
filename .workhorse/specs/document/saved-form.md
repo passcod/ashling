@@ -53,6 +53,7 @@ A list or set MUST NOT hold more than 16,777,216 characters.
 | `history` | its [edits](#edits), oldest first |
 | `done` | how many of those edits are in effect; the rest have been undone and can be redone |
 | `lastEditAt` | when it was last edited, or null |
+| `finished` | true for a layer the editor made whole, which the author's changes don't go in; MAY be left out when false |
 
 Times are in milliseconds since the Unix epoch, UTC.
 

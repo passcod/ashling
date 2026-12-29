@@ -491,6 +491,13 @@ impl Document {
 		self.require_editable()?;
 		let active = self.active_layer().ok_or(Refusal::NothingToUndo)?;
 		let layer = self.layer(active);
+		if layer.finished {
+			return Err(if forward {
+				Refusal::NothingToRedo
+			} else {
+				Refusal::NothingToUndo
+			});
+		}
 		let edit = if forward {
 			layer
 				.history
