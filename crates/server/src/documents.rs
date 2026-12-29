@@ -109,7 +109,7 @@ impl Shelf {
 		Ok(versions.clone().unwrap_or_default())
 	}
 
-	async fn kept(&self, id: Uuid, version: String, from: Option<(Uuid, u64)>) {
+	pub(crate) async fn kept(&self, id: Uuid, version: String, from: Option<(Uuid, u64)>) {
 		if let Some(versions) = &mut *self.versions.lock().await {
 			versions.insert(id, version.clone());
 		}

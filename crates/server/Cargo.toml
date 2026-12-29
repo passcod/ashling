@@ -8,8 +8,10 @@ repository.workspace = true
 [dependencies]
 axum.workspace = true
 axum-extra.workspace = true
+chrono.workspace = true
 clap.workspace = true
 data-encoding.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 object_store.workspace = true

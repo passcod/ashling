@@ -15,6 +15,7 @@ use axum::{
 	routing::{get, patch, post},
 };
 use axum_extra::extract::CookieJar;
+use chrono::NaiveDate;
 use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
 use object_store::ObjectStore;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,7 @@ use webauthn_rs_proto::ResidentKeyRequirement;
 use crate::{
 	documents::{self, Shelves},
 	records::{Account, Invite, KeptPasskey, KeptSession, Records, hash, now},
+	upkeep,
 };
 
 const COOKIE: &str = "__Host-session";
@@ -57,6 +59,8 @@ pub(crate) struct Inner {
 	pub(crate) shelves: Shelves,
 	/// Accounts as last read or changed. Only this server changes them, so they stay right.
 	known: Mutex<HashMap<Uuid, Account>>,
+	/// The last day this server knows upkeep was finished on.
+	pub(crate) upkept: Mutex<Option<NaiveDate>>,
 }
 
 /// A request to make or use a passkey that the browser has yet to answer.
@@ -127,6 +131,7 @@ impl Accounts {
 			ceremonies: Mutex::default(),
 			shelves: Shelves::default(),
 			known: Mutex::default(),
+			upkept: Mutex::default(),
 		})))
 	}
 
@@ -160,6 +165,7 @@ impl Accounts {
 			.route("/passkeys/{id}", patch(rename).delete(remove))
 			.layer(DefaultBodyLimit::max(64 * 1024))
 			.merge(documents::routes())
+			.merge(upkeep::routes())
 			.layer(middleware::from_fn_with_state(self.clone(), same_site_only))
 			.with_state(self)
 	}

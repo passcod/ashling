@@ -12,8 +12,10 @@ ashling-core = { version = "0.1.0", path = "crates/core" }
 async-trait = "0.1.89"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 axum-extra = { version = "0.12.6", default-features = false, features = ["cookie"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 data-encoding = "2.9.0"
+flate2 = "1.1.11"
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.4.4"
 http-body-util = "0.1.3"

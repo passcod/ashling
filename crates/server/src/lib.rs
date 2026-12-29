@@ -18,6 +18,7 @@ mod accounts;
 mod desks;
 mod documents;
 mod records;
+mod upkeep;
 
 const HOME: &str = include_str!("../../../homepage.md");
 const PRIVACY: &str = include_str!("../../../privacy.md");

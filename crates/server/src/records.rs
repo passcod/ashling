@@ -1,12 +1,13 @@
 //! What is kept about invites and accounts.
 
 use std::{
-	collections::HashMap,
+	collections::{BTreeMap, HashMap},
 	sync::Arc,
 	time::{SystemTime, UNIX_EPOCH},
 };
 
 use axum::body::Bytes;
+use chrono::{DateTime, NaiveDate, Utc};
 use data_encoding::HEXLOWER;
 use futures_util::TryStreamExt as _;
 use object_store::{
@@ -14,9 +15,11 @@ use object_store::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
+use tracing::warn;
 use webauthn_rs::prelude::{Passkey, Uuid};
 
 const VERSION: u32 = 1;
+const UPKEEP: &str = "upkeep";
 
 // spec: ACC#what-is-kept
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +97,22 @@ pub fn now() -> u64 {
 pub fn hash(secret: &str) -> String {
 	HEXLOWER.encode(&Sha256::digest(secret))
 }
+
+/// Where a document or its backups are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+	pub account: Uuid,
+	pub document: Uuid,
+}
+
+/// A document as listed, without what's in it.
+pub struct Listed {
+	pub version: String,
+	pub changed: DateTime<Utc>,
+}
+
+/// When backups of a document were made, by the day they're for.
+pub type Backups = BTreeMap<NaiveDate, DateTime<Utc>>;
 
 /// A record as it was read, which can only be replaced if it's still like that.
 pub struct Read<T> {
@@ -220,6 +239,70 @@ impl Records {
 		}
 	}
 
+	/// Every document there is.
+	pub async fn all_documents(&self) -> Result<BTreeMap<Place, Listed>, Error> {
+		let folder = Path::from("documents");
+		let mut found = self.0.list(Some(&folder));
+		let mut documents = BTreeMap::new();
+		while let Some(object) = found.try_next().await? {
+			let version = object.e_tag.as_deref().map(quoted);
+			if let (Some((place, None)), Some(version)) = (placed(&object.location), version) {
+				let changed = object.last_modified;
+				documents.insert(place, Listed { version, changed });
+			}
+		}
+		Ok(documents)
+	}
+
+	/// Every backup there is.
+	pub async fn all_backups(&self) -> Result<BTreeMap<Place, Backups>, Error> {
+		let folder = Path::from("backups");
+		let mut found = self.0.list(Some(&folder));
+		let mut backups = BTreeMap::<Place, Backups>::new();
+		while let Some(object) = found.try_next().await? {
+			if let Some((place, Some(day))) = placed(&object.location) {
+				let made = object.last_modified;
+				backups.entry(place).or_default().insert(day, made);
+			}
+		}
+		Ok(backups)
+	}
+
+	// spec: UPK#backups
+	pub async fn back_up(&self, place: Place, day: NaiveDate) -> Result<(), Error> {
+		let from = document_path(place.account, place.document);
+		self.0.copy(&from, &backup_path(place, day)).await
+	}
+
+	pub async fn backup(&self, place: Place, day: NaiveDate) -> Result<Bytes, Error> {
+		self.0.get(&backup_path(place, day)).await?.bytes().await
+	}
+
+	pub async fn delete_backup(&self, place: Place, day: NaiveDate) -> Result<(), Error> {
+		match self.0.delete(&backup_path(place, day)).await {
+			Err(Error::NotFound { .. }) => Ok(()),
+			done => done,
+		}
+	}
+
+	/// What the last upkeep found. If it's damaged, it can be found out again.
+	pub async fn upkeep<T: DeserializeOwned>(&self) -> Result<Option<T>, Error> {
+		let found = match self.0.get(&Path::from(UPKEEP)).await {
+			Ok(found) => found.bytes().await?,
+			Err(Error::NotFound { .. }) => return Ok(None),
+			Err(error) => return Err(error),
+		};
+		Ok(serde_json::from_slice(&found)
+			.inspect_err(|error| warn!("starting over with upkeep: {error}"))
+			.ok())
+	}
+
+	pub async fn keep_upkeep<T: Serialize>(&self, record: &T) -> Result<(), Error> {
+		self.write(&Path::from(UPKEEP), record, PutMode::Overwrite)
+			.await?;
+		Ok(())
+	}
+
 	async fn read<T: DeserializeOwned>(&self, path: &Path) -> Result<Option<Read<T>>, Error> {
 		let found = match self.0.get(path).await {
 			Ok(found) => found,
@@ -280,6 +363,26 @@ fn unversioned() -> Error {
 
 fn document_path(account: Uuid, id: Uuid) -> Path {
 	Path::from_iter(["documents", &account.to_string(), &id.to_string()])
+}
+
+fn backup_path(Place { account, document }: Place, day: NaiveDate) -> Path {
+	let (account, document) = (account.to_string(), document.to_string());
+	Path::from_iter(["backups", &account, &document, &day.to_string()])
+}
+
+/// Which document something under `documents` or `backups` is for, and which day if it's a backup.
+fn placed(path: &Path) -> Option<(Place, Option<NaiveDate>)> {
+	let parts: Vec<_> = path.parts().skip(1).collect();
+	let (place, day) = match &parts[..] {
+		[account, document] => ((account, document), None),
+		[account, document, day] => ((account, document), Some(day.as_ref().parse().ok()?)),
+		_ => return None,
+	};
+	let place = Place {
+		account: place.0.as_ref().parse().ok()?,
+		document: place.1.as_ref().parse().ok()?,
+	};
+	Some((place, day))
 }
 
 fn invite_path(hash: &str) -> Path {

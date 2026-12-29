@@ -1,6 +1,7 @@
 use std::{error::Error, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use ashling_server::Accounts;
+use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand};
 use object_store::{ObjectStore, RetryConfig, aws::AmazonS3Builder, memory::InMemory};
 use tokio::{
@@ -8,7 +9,7 @@ use tokio::{
 	signal::unix::{SignalKind, signal},
 };
 use tracing::info;
-use webauthn_rs::prelude::Url;
+use webauthn_rs::prelude::{Url, Uuid};
 
 /// Ashling's server.
 #[derive(Parser)]
@@ -33,6 +34,16 @@ enum Command {
 		/// Keep accounts in memory until the server stops, and make an invite to try them with.
 		#[arg(long, conflicts_with = "bucket")]
 		in_memory: bool,
+	},
+	/// List the backups of a document, or restore it as a separate document.
+	Restore {
+		/// The document's identifier, which is at the end of its address.
+		document: Uuid,
+		/// Restore it as it was backed up on this day, or last before it.
+		#[arg(long)]
+		day: Option<NaiveDate>,
+		#[command(flatten)]
+		storage: Storage,
 	},
 	/// Make an invite, and print the link to give someone.
 	Invite {
@@ -92,6 +103,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			};
 			serve(listen, editor, accounts).await
 		}
+		Command::Restore {
+			document,
+			day,
+			storage,
+		} => {
+			let accounts = storage.accounts()?.ok_or("no bucket with backups in it")?;
+			if let Some(day) = day {
+				let (day, id) = accounts.restore(document, day).await?;
+				println!("The backup of {day} is now the document {id}.");
+				println!("Restart the server for the author's devices to get it.");
+			} else {
+				for day in accounts.backups(document).await? {
+					println!("{day}");
+				}
+			}
+			Ok(())
+		}
 		Command::Invite { storage } => {
 			let accounts = storage
 				.accounts()?
@@ -112,6 +140,9 @@ async fn serve(
 	}
 	if accounts.is_none() {
 		info!("no bucket given, so there are no accounts");
+	}
+	if let Some(accounts) = accounts.clone() {
+		tokio::spawn(accounts.keep_up());
 	}
 	let mut interrupted = signal(SignalKind::interrupt())?;
 	let mut terminated = signal(SignalKind::terminate())?;
