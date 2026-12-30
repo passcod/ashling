@@ -9,6 +9,7 @@ repository = "https://github.com/passcod/ashling"
 
 [workspace.dependencies]
 ashling-core = { version = "0.1.0", path = "crates/core" }
+ashling-export = { version = "0.1.0", path = "crates/export" }
 async-trait = "0.1.89"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 axum-extra = { version = "0.12.6", default-features = false, features = ["cookie"] }
@@ -43,6 +44,7 @@ tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 wasm-bindgen = "0.2.130"
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }
 webauthn-rs-proto = "0.6.3"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.dist]
 inherits = "release"
