@@ -1,4 +1,6 @@
-use ashling_core::{Classified, Clipping, Document, Kind, Side, Styled};
+use std::collections::BTreeSet;
+
+use ashling_core::{Classified, Clipping, Document, Kind, NamedStyle, Setting, Side, Styled};
 use proptest::prelude::*;
 
 use crate::START;
@@ -24,7 +26,7 @@ enum Action {
 		text: String,
 		classified: (usize, usize),
 		label: String,
-		styled: Option<(bool, String)>,
+		styled: Option<(bool, String, String)>,
 	},
 	Format {
 		at: usize,
@@ -38,6 +40,12 @@ enum Action {
 		text: String,
 		value: String,
 	},
+	Name {
+		style: Option<usize>,
+		name: String,
+		value: String,
+	},
+	Unname(usize),
 	NewLayer {
 		kind: Kind,
 		floating: bool,
@@ -66,10 +74,13 @@ fn action() -> impl Strategy<Value = Action> {
 	prop_oneof![
 		6 => (any::<usize>(), 0..4usize, "[a-c \n]{0,4}", side, prop_oneof![Just(1u64), Just(4_000_000)])
 			.prop_map(|(at, del, text, side, wait)| Action::Type { at, del, text, side, wait }),
-		2 => (any::<usize>(), 0..6usize, "[a-c \n]{0,6}", (0..6usize, 0..8usize), "[NM]", proptest::option::of((any::<bool>(), "[vw]?")))
+		2 => (any::<usize>(), 0..6usize, "[a-c \n]{0,6}", (0..6usize, 0..8usize), "[NM]", proptest::option::of((any::<bool>(), "p|style", "[vw1]?")))
 			.prop_map(|(at, del, text, classified, label, styled)| Action::Paste { at, del, text, classified, label, styled }),
-		3 => (any::<usize>(), 0..6usize, any::<bool>(), "[pq]", "[vw]?")
+		3 => (any::<usize>(), 0..6usize, any::<bool>(), "p|q|style", "[vw01]?")
 			.prop_map(|(at, len, paragraph, property, value)| Action::Format { at, len, paragraph, property, value }),
+		1 => (proptest::option::of(0..3usize), "[uvw ]", "[vw]|none")
+			.prop_map(|(style, name, value)| Action::Name { style, name, value }),
+		1 => (0..3usize).prop_map(Action::Unname),
 		1 => (any::<usize>(), "[a-c\n]{1,3}", "[vw]?")
 			.prop_map(|(at, text, value)| Action::TypeStyled { at, text, value }),
 		2 => (any::<usize>(), 1..5usize, proptest::option::of("[x-z]{0,3}"), any::<bool>())
@@ -123,17 +134,22 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 				from: *start,
 				to: *end,
 			};
-			let styled = styled.iter().map(|(paragraph, value)| Styled {
+			let styled = styled.iter().map(|(paragraph, property, value)| Styled {
 				from: *start,
 				to: if *paragraph { *start } else { *end },
 				paragraph: *paragraph,
-				property: "p".into(),
+				property: property.clone(),
 				value: value.clone(),
 			});
 			let clipping = Clipping {
 				text: text.clone(),
 				classified: vec![classified],
 				styled: styled.collect(),
+				styles: vec![NamedStyle {
+					style: 1,
+					name: "w".into(),
+					look: vec![Setting::from(("p", "v"))],
+				}],
 			};
 			doc.paste(from, to, clipping, *now, None)
 		}
@@ -152,7 +168,7 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 				property: property.clone(),
 				value: value.clone(),
 			};
-			doc.format(styled, *now)
+			doc.format(vec![styled], *now)
 		}
 		Action::TypeStyled { at, text, value } => {
 			let from = at % (len + 1);
@@ -189,6 +205,10 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 			};
 			doc.declare_area(from, to, layer, output, *now)
 		}
+		Action::Name { style, name, value } => {
+			doc.name_style(*style, name, vec![Setting::from(("p", value))])
+		}
+		Action::Unname(style) => doc.remove_style(*style),
 		Action::NewLayer { kind, floating } => doc.start_layer(*kind, *floating, None, *now),
 		Action::State {
 			layer,
@@ -232,6 +252,18 @@ proptest! {
 				prop_assert_eq!(&view.text, &before.view().text);
 			}
 			let shown: Vec<char> = view.text.chars().collect();
+			// spec: FMT#named-styles
+			prop_assert!(view.dressed.windows(2).all(|w| w[0].to <= w[1].from));
+			prop_assert!(view.dressed.iter().all(|d| d.from < d.to && d.to <= shown.len()));
+			let names: BTreeSet<&str> = view.styles.iter().map(|s| &*s.name).collect();
+			prop_assert_eq!(names.len(), view.styles.len());
+			if view.editable {
+				let written = doc.written(&[]).expect("all there");
+				prop_assert_eq!(&written.dressed, &view.dressed);
+				let mut paragraphs: Vec<_> = view.styled.iter().filter(|s| s.paragraph).collect();
+				paragraphs.sort_by_key(|s| s.from);
+				prop_assert!(paragraphs.into_iter().eq(&written.paragraphs));
+			}
 			for s in &view.styled {
 				prop_assert!(!s.value.is_empty() && s.to <= shown.len());
 				prop_assert_eq!(s.paragraph, s.from == s.to);

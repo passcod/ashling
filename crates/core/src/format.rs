@@ -12,6 +12,7 @@ use crate::{
 	op::Op,
 	prose::PARAGRAPH,
 	saved::runs,
+	view::Setting,
 };
 
 /// A value for a property of part of the text. Offsets count characters.
@@ -55,6 +56,95 @@ pub struct Reformatting {
 	pub atoms: Vec<AtomId>,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub start: bool,
+}
+
+/// The property that gives text a named style, by its number.
+pub(crate) const STYLE: &str = "style";
+/// The value of a property for ordinary text, whatever a named style says.
+const NONE: &str = "none";
+
+/// A style the author defined, as it is kept.
+// spec: SAV#named-styles
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Definition {
+	pub name: String,
+	pub look: BTreeMap<String, String>,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub removed: bool,
+}
+
+/// A style the author defined.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct NamedStyle {
+	/// Which it is, in its document.
+	pub style: usize,
+	pub name: String,
+	pub look: Vec<Setting>,
+}
+
+/// How part of the text looks, all told. Offsets count characters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Dressed {
+	pub from: usize,
+	pub to: usize,
+	/// The named style it has.
+	pub style: Option<usize>,
+	/// What comes of that style's look and the text's own formatting.
+	pub look: Vec<Setting>,
+}
+
+/// How each part of the text looks that isn't ordinary, in order and apart.
+// spec: FMT#named-styles
+pub(crate) fn dressed(styled: &[Styled], styles: &[NamedStyle]) -> Vec<Dressed> {
+	let parts: Vec<&Styled> = styled.iter().filter(|s| !s.paragraph).collect();
+	let mut starts = parts.clone();
+	starts.sort_by_key(|s| s.from);
+	let mut starts = starts.into_iter().peekable();
+	let mut cuts: Vec<usize> = parts.iter().flat_map(|s| [s.from, s.to]).collect();
+	cuts.sort_unstable();
+	cuts.dedup();
+
+	let mut current: BTreeMap<&str, &Styled> = BTreeMap::new();
+	let mut found: Vec<Dressed> = Vec::new();
+	for cut in cuts.windows(2) {
+		let (from, to) = (cut[0], cut[1]);
+		current.retain(|_, s| s.to > from);
+		while let Some(s) = starts.next_if(|s| s.from <= from) {
+			current.insert(&s.property, s);
+		}
+		let named = current
+			.get(STYLE)
+			.and_then(|s| styles.iter().find(|n| n.style.to_string() == s.value));
+		let mut look: BTreeMap<&str, &str> = BTreeMap::new();
+		look.extend(
+			named
+				.iter()
+				.flat_map(|n| &n.look)
+				.map(|s| (&*s.setting, &*s.value)),
+		);
+		let own = current.iter().filter(|(property, _)| **property != STYLE);
+		look.extend(own.map(|(property, s)| (*property, &*s.value)));
+		let look = look.into_iter().filter(|(_, value)| *value != NONE);
+		let look: Vec<Setting> = look.map(Setting::from).collect();
+		let style = named.map(|n| n.style);
+		if look.is_empty() && style.is_none() {
+			continue;
+		}
+		match found.last_mut() {
+			Some(last) if last.to == from && last.style == style && last.look == look => {
+				last.to = to;
+			}
+			_ => found.push(Dressed {
+				from,
+				to,
+				style,
+				look,
+			}),
+		}
+	}
+	found
 }
 
 /// What can be formatted: a character, or for paragraphs the break before it if there is one.
@@ -285,10 +375,24 @@ impl Document {
 		Ok(())
 	}
 
-	/// Formats a range of the text, or every paragraph it touches. Returns the operations to log.
-	pub fn format(&mut self, styled: Styled, now: u64) -> Result<Vec<Op>, Refusal> {
-		let op = styled.op(now, false);
-		self.run(self.transformation_layer_first(now, true, op))
+	/// Formats ranges of the text, or every paragraph they touch, in one edit. Returns the
+	/// operations to log.
+	pub fn format(&mut self, styled: Vec<Styled>, now: u64) -> Result<Vec<Op>, Refusal> {
+		self.together(|doc| {
+			let mut ops = Vec::new();
+			for s in styled {
+				let op = s.op(now, !ops.is_empty());
+				match doc.run(doc.transformation_layer_first(now, true, op)) {
+					Ok(done) => ops.extend(done),
+					Err(Refusal::Empty) => {}
+					Err(refusal) => return Err(refusal),
+				}
+			}
+			if ops.is_empty() {
+				return Err(Refusal::Empty);
+			}
+			Ok(ops)
+		})
 	}
 
 	/// Formats what the last edit put in, along with it. Returns the operations to log.
@@ -344,6 +448,115 @@ impl Document {
 
 	pub fn style(&self) -> &BTreeMap<String, String> {
 		&self.style
+	}
+
+	/// The styles the author defined, but for those removed.
+	pub fn named_styles(&self) -> Vec<NamedStyle> {
+		let kept = self.styles.iter().enumerate().filter(|(_, d)| !d.removed);
+		let styles = kept.map(|(style, d)| NamedStyle {
+			style,
+			name: d.name.clone(),
+			look: d.look.iter().map(Setting::from).collect(),
+		});
+		styles.collect()
+	}
+
+	/// Defines a style, new unless `style` says which it is to be from now on. Returns the
+	/// operations to log.
+	// spec: FMT#named-styles
+	pub fn name_style(
+		&mut self,
+		style: Option<usize>,
+		name: &str,
+		look: Vec<Setting>,
+	) -> Result<Vec<Op>, Refusal> {
+		let name = name.trim();
+		let known = self.styles.iter().position(|d| d.name == name);
+		let place = match (style, known) {
+			(Some(at), _) if self.styles.get(at).is_none_or(|d| d.removed) => {
+				return Err(Refusal::NoSuchStyle);
+			}
+			(_, _) if name.is_empty() => return Err(Refusal::Empty),
+			(style, Some(at)) if style != Some(at) && !self.styles[at].removed => {
+				return Err(Refusal::NameTaken);
+			}
+			(Some(at), _) | (None, Some(at)) => at,
+			(None, None) => self.styles.len(),
+		};
+		self.run(vec![Op::Name {
+			style: place,
+			name: name.to_owned(),
+			look,
+			removed: false,
+		}])
+	}
+
+	// spec: FMT#named-styles
+	pub fn remove_style(&mut self, style: usize) -> Result<Vec<Op>, Refusal> {
+		let kept = self.named_styles().into_iter().find(|n| n.style == style);
+		let NamedStyle { name, look, .. } = kept.ok_or(Refusal::NoSuchStyle)?;
+		self.run(vec![Op::Name {
+			style,
+			name,
+			look,
+			removed: true,
+		}])
+	}
+
+	pub(crate) fn define(&mut self, style: usize, to: Definition) -> Result<(), Refusal> {
+		let next = self.styles.len();
+		match self.styles.get_mut(style) {
+			Some(known) if *known == to => return Err(Refusal::Empty),
+			Some(known) => *known = to,
+			None if style == next => self.styles.push(to),
+			None => return Err(Refusal::NoSuchStyle),
+		}
+		Ok(())
+	}
+
+	/// Makes formatting that came with the styles named in it say which those are here, adding any
+	/// there aren't. Returns the operations to log.
+	// spec: FMT#text-put-in
+	pub(crate) fn settle_styles(
+		&mut self,
+		styled: Vec<Styled>,
+		styles: Vec<NamedStyle>,
+	) -> Result<(Vec<Styled>, Vec<Op>), Refusal> {
+		let mut ops = Vec::new();
+		let mut here: BTreeMap<String, usize> = BTreeMap::new();
+		for NamedStyle { style, name, look } in styles {
+			let number = style.to_string();
+			if !styled
+				.iter()
+				.any(|s| s.property == STYLE && s.value == number)
+			{
+				continue;
+			}
+			let known = self
+				.named_styles()
+				.into_iter()
+				.find(|n| n.name == name.trim());
+			let place = match known {
+				Some(known) => known.style,
+				None => {
+					let added = self.name_style(None, &name, look)?;
+					let Some(Op::Name { style, .. }) = added.last() else {
+						unreachable!("a style was named");
+					};
+					let place = *style;
+					ops.extend(added);
+					place
+				}
+			};
+			here.insert(number, place);
+		}
+		let settled = styled.into_iter().filter_map(|mut s| {
+			if s.property == STYLE && !s.value.is_empty() {
+				s.value = here.get(&s.value)?.to_string();
+			}
+			Some(s)
+		});
+		Ok((settled.collect(), ops))
 	}
 
 	/// Whether an earlier version of the saved form would lose something.

@@ -9,8 +9,10 @@ use crate::{
 };
 
 /// The version of the saved form this code writes.
-const VERSION: u32 = 2;
-/// The one it writes where nothing would be lost, for editors that don't know the latest.
+const VERSION: u32 = 3;
+/// Those it writes where nothing would be lost, for editors that don't know the latest: without
+/// named styles, and without any formatting.
+const UNNAMED: u32 = 2;
 const PLAIN: u32 = 1;
 
 #[derive(Serialize)]
@@ -60,7 +62,13 @@ impl Document {
 		let damaged = |why: String| Unreadable::Damaged(why);
 		let json = serde_json::to_string(&Saving {
 			// spec: SAV#file
-			version: if self.is_styled() { VERSION } else { PLAIN },
+			version: if !self.styles.is_empty() {
+				VERSION
+			} else if self.is_styled() {
+				UNNAMED
+			} else {
+				PLAIN
+			},
 			document: self,
 		})
 		.map_err(|e| damaged(e.to_string()))?;
@@ -75,7 +83,7 @@ impl Document {
 	pub fn restore(json: &str) -> Result<Self, Unreadable> {
 		let damaged = |e: serde_json::Error| Unreadable::Damaged(e.to_string());
 		let Header { version } = serde_json::from_str(json).map_err(damaged)?;
-		if ![PLAIN, VERSION].contains(&version) {
+		if !(PLAIN..=VERSION).contains(&version) {
 			return Err(Unreadable::Version(version));
 		}
 		let Saved { document } = serde_json::from_str(json).map_err(damaged)?;

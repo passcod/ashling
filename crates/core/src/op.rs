@@ -3,9 +3,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	document::{Document, Refusal},
 	edit::Side,
-	format::Styled,
+	format::{Definition, Styled},
 	layer::{Kind, LayerId},
 	prose::PARAGRAPH,
+	view::Setting,
 };
 
 /// The idle time after which typing starts a new layer, in milliseconds.
@@ -76,6 +77,13 @@ pub enum Op {
 		setting: String,
 		value: Option<String>,
 	},
+	/// Defines a named style: the next, or again one there is.
+	Name {
+		style: usize,
+		name: String,
+		look: Vec<Setting>,
+		removed: bool,
+	},
 	SetState {
 		layer: LayerId,
 		applied: bool,
@@ -139,6 +147,22 @@ impl Document {
 				at,
 				amend,
 			} => self.reformat(*from, *to, *paragraph, property, value, *at, *amend),
+			Op::Name {
+				style,
+				name,
+				look,
+				removed,
+			} => self.define(
+				*style,
+				Definition {
+					name: name.clone(),
+					look: look
+						.iter()
+						.map(|s| (s.setting.clone(), s.value.clone()))
+						.collect(),
+					removed: *removed,
+				},
+			),
 			Op::Style { setting, value } => {
 				match value {
 					Some(value) => self.style.insert(setting.clone(), value.clone()),

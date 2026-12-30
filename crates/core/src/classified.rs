@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	document::{Document, Refusal},
 	edit::Side,
-	format::Styled,
+	format::{NamedStyle, Styled},
 	layer::{Kind, LayerId},
 	op::Op,
 	prose::PARAGRAPH,
@@ -28,6 +28,8 @@ pub struct Clipping {
 	pub text: String,
 	pub classified: Vec<Classified>,
 	pub styled: Vec<Styled>,
+	/// The named styles it's formatted with.
+	pub styles: Vec<NamedStyle>,
 }
 
 impl Document {
@@ -67,6 +69,7 @@ impl Document {
 			text,
 			classified,
 			styled,
+			styles,
 		} = clipping;
 		let length = text.chars().count();
 		let place = |at: usize| from + at.min(length);
@@ -92,16 +95,18 @@ impl Document {
 				..s
 			})
 			.collect();
+		let dressed = styled.iter().any(|s| !s.paragraph);
 		let put = Op::Paste {
 			from,
 			to,
 			text,
 			at: now,
 			side,
-			dressed: styled.iter().any(|s| !s.paragraph),
+			dressed,
 		};
 		self.together(|doc| {
-			let mut ops = doc.run(doc.transformation_layer_first(now, true, put))?;
+			let (styled, mut ops) = doc.settle_styles(styled, styles)?;
+			ops.extend(doc.run(doc.transformation_layer_first(now, true, put))?);
 			ops.extend(doc.dress(styled, now)?);
 			ops.extend(doc.classify(areas, now)?);
 			Ok(ops)

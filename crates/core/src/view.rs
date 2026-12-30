@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	atoms::AtomId,
 	document::{Area, Ctx, Document, Refusal},
-	format::{Styled, StyledBy, formatted, showing},
+	format::{Dressed, NamedStyle, Styled, StyledBy, dressed, formatted, showing},
 	layer::{Content, Kind, LayerId, RevertRecord},
 	prose::{LINE, PARAGRAPH, breaks, to_plain},
 };
@@ -30,6 +30,9 @@ pub struct View {
 	pub styled_by: Vec<StyledBy>,
 	/// How the whole document looks, where that isn't left to the author's default.
 	pub style: Vec<Setting>,
+	/// The styles the author defined, and what comes of them and other formatting.
+	pub styles: Vec<NamedStyle>,
+	pub dressed: Vec<Dressed>,
 	pub can_undo: bool,
 	pub can_redo: bool,
 }
@@ -40,6 +43,25 @@ pub struct View {
 pub struct Setting {
 	pub setting: String,
 	pub value: String,
+}
+
+impl<K: AsRef<str>, V: AsRef<str>> From<(K, V)> for Setting {
+	fn from((setting, value): (K, V)) -> Self {
+		Self {
+			setting: setting.as_ref().to_owned(),
+			value: value.as_ref().to_owned(),
+		}
+	}
+}
+
+/// The text as it's exported, with its formatting. Offsets count characters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+	pub text: String,
+	/// The formatting of paragraphs.
+	pub paragraphs: Vec<Styled>,
+	pub dressed: Vec<Dressed>,
+	pub styles: Vec<NamedStyle>,
 }
 
 /// A range of the text.
@@ -280,10 +302,8 @@ impl Document {
 		let editable = self.is_editable();
 		let active = self.active_layer().map(|l| self.layer(l));
 		let styled = showing(&ctx, &offset);
-		let style = self.style.iter().map(|(setting, value)| Setting {
-			setting: setting.clone(),
-			value: value.clone(),
-		});
+		let styles = self.named_styles();
+		let style = self.style.iter().map(Setting::from);
 		View {
 			text,
 			editable,
@@ -291,9 +311,11 @@ impl Document {
 			marks,
 			boundaries,
 			layers,
+			dressed: dressed(&styled, &styles),
 			styled,
 			styled_by,
 			style: style.collect(),
+			styles,
 			can_undo: editable && active.is_some_and(|l| !l.finished && l.done > 0),
 			can_redo: editable && active.is_some_and(|l| !l.finished && l.done < l.history.len()),
 		}
@@ -302,30 +324,70 @@ impl Document {
 	/// The active branch's projection as plain text.
 	// spec: DOC#export
 	pub fn export(&self) -> Result<String, Refusal> {
-		let view = self.view();
-		if view.hidden.is_empty() {
-			Ok(to_plain(&view.text))
-		} else {
-			Err(Refusal::PartlyComputable)
-		}
+		self.export_without(&[])
 	}
 
 	/// The same without the text that classification layers cover.
-	// spec: DOC#export
 	pub fn export_without(&self, layers: &[LayerId]) -> Result<String, Refusal> {
+		Ok(to_plain(&self.written(layers)?.text))
+	}
+
+	/// The active branch's projection with its formatting, without the text that some
+	/// classification layers cover.
+	// spec: DOC#export
+	pub fn written(&self, without: &[LayerId]) -> Result<Written, Refusal> {
 		let view = self.view();
 		if !view.hidden.is_empty() {
 			return Err(Refusal::PartlyComputable);
 		}
 		let chars: Vec<char> = view.text.chars().collect();
-		let mut kept = String::new();
-		let mut next = 0;
-		for span in self.covered(layers) {
-			kept.extend(&chars[next..span.from]);
-			next = span.to;
+		let mut covered = self.covered(without).into_iter().peekable();
+		let mut kept: Vec<usize> = Vec::with_capacity(chars.len());
+		for i in 0..chars.len() {
+			while covered.next_if(|s| s.to <= i).is_some() {}
+			if covered.peek().is_none_or(|s| i < s.from) {
+				kept.push(i);
+			}
 		}
-		kept.extend(&chars[next..]);
-		Ok(to_plain(&kept))
+
+		let place = |at: usize| kept.partition_point(|&i| i < at);
+		let parts = view.styled.iter().filter(|s| !s.paragraph);
+		let parts = parts.map(|s| Styled {
+			from: place(s.from),
+			to: place(s.to),
+			..s.clone()
+		});
+		let parts: Vec<Styled> = parts.filter(|s| s.from < s.to).collect();
+
+		// A paragraph is formatted as the one its text was in, as another's break may start it now.
+		let mut starts = vec![0];
+		starts.extend((1..=chars.len()).filter(|&i| chars[i - 1] == PARAGRAPH));
+		let mut paragraphs = Vec::new();
+		for n in 0..=kept.len() {
+			if n > 0 && chars[kept[n - 1]] != PARAGRAPH {
+				continue;
+			}
+			let within = kept.get(n).filter(|&&i| chars[i] != PARAGRAPH);
+			let within = within
+				.copied()
+				.unwrap_or_else(|| n.checked_sub(1).map_or(0, |b| kept[b] + 1));
+			let start = starts[starts.partition_point(|&s| s <= within) - 1];
+			let formats = view
+				.styled
+				.iter()
+				.filter(|s| s.paragraph && s.from == start);
+			paragraphs.extend(formats.map(|s| Styled {
+				from: n,
+				to: n,
+				..s.clone()
+			}));
+		}
+		Ok(Written {
+			text: kept.iter().map(|&i| chars[i]).collect(),
+			paragraphs,
+			dressed: dressed(&parts, &view.styles),
+			styles: view.styles,
+		})
 	}
 
 	/// What to hide of the text to hide what classification layers cover, in order and apart:

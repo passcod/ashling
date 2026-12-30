@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
 	atoms::{AtomId, Atoms},
+	format::Definition,
 	layer::{Bounds, Content, Kind, Layer, LayerId},
 };
 
@@ -71,6 +72,9 @@ pub enum Refusal {
 	NothingToUndo,
 	NothingToRedo,
 	PartlyComputable,
+	NoSuchStyle,
+	/// Another style has that name.
+	NameTaken,
 }
 
 impl fmt::Display for Refusal {
@@ -89,6 +93,8 @@ impl fmt::Display for Refusal {
 			Self::NothingToUndo => "nothing to undo",
 			Self::NothingToRedo => "nothing to redo",
 			Self::PartlyComputable => "the projection is only partly computable",
+			Self::NoSuchStyle => "no such style",
+			Self::NameTaken => "another style has that name",
 		})
 	}
 }
@@ -103,6 +109,9 @@ pub struct Document {
 	pub(crate) active: BranchId,
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub(crate) style: BTreeMap<String, String>,
+	/// Every named style ever defined, in the places text refers to them by.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub(crate) styles: Vec<Definition>,
 }
 
 impl Default for Document {
@@ -125,6 +134,7 @@ impl Document {
 			}],
 			active: BranchId(0),
 			style: BTreeMap::new(),
+			styles: Vec::new(),
 		}
 	}
 
