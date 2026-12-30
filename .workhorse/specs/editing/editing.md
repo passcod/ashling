@@ -45,7 +45,7 @@ Text the author selects and copies or cuts MUST take with it what the floating c
 Where it is pasted, in the same document or another, the same parts of it MUST be classified as they were.
 Where it replaces text, the classifications of what it replaces MUST NOT spread to it.
 Pasted strictly inside a floating classification area, it MUST also become part of that area.
-Outside the editor, it MUST paste as [plain text](../document/document.md#plain-text), or with its paragraphs and lines where they can be told apart otherwise.
+Outside the editor, it MUST paste as [plain text](../document/document.md#plain-text), or with its paragraphs, lines and formatting in programs that take them.
 Text copied from elsewhere MUST be read as plain text.
 
 In the document it came from, each part MUST be classified in the layer that classified it.

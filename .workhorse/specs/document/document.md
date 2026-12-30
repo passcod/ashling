@@ -11,11 +11,13 @@ Applies to a document's text, the author's collection of documents, how they are
 A document's text is a sequence of characters, two of which give it its shape: U+000A ends a paragraph, and U+2028 starts a new line in the same paragraph.
 The editor MUST show where a new paragraph starts differently from where a new line does.
 A document MUST start empty.
-All of a document's text MUST come from its [layers](../overview.md#layer).
+All of a document's text and its [formatting](../editing/formatting.md) MUST come from its [layers](../overview.md#layer).
 
 ## Plain text
 
 Where a document's text leaves the editor as plain text, there MUST be an empty line between paragraphs, one more for each empty paragraph between them, and a line break for each new line in a paragraph.
+
+Plain text has no formatting.
 
 Where plain text is put in a document, empty lines MUST be read in the same way, and any other line break as a new line in the paragraph.
 Where it has no empty lines, each line break MUST be read as starting a new paragraph.

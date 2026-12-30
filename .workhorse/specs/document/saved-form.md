@@ -15,10 +15,11 @@ Its name SHOULD end in `.ashling`.
 | --- | --- |
 | `format` | the string `ashling` |
 | `title` | the document's title, or an empty string when it has none |
-| `version` | the number `1` |
+| `version` | the number `2`, or `1` when the document has no [formatting](#formatting) and no style of its own |
 | `document` | the [document](#document) |
 
 A reader MUST refuse a file whose `format` or `version` is anything else.
+A document with formatting or a style MUST NOT be written as version `1`.
 A reader MUST ignore fields it doesn't know.
 A reader MUST refuse a file it can't restore in full.
 
@@ -40,6 +41,7 @@ A list or set MUST NOT hold more than 16,777,216 characters.
 | `layers` | every [layer](../overview.md#layer) of every branch; a layer's number is its place in this array |
 | `branches` | every [branch](../overview.md#branch); a branch's number is its place in this array |
 | `active` | the number of the active branch |
+| `style` | an object from each [setting](../editing/formatting.md#document-style) the document has to its value; MAY be left out when empty |
 
 ## Layers
 
@@ -50,6 +52,7 @@ A list or set MUST NOT hold more than 16,777,216 characters.
 | `startedAt` | when it was started |
 | `origin` | the number of the layer this one was replayed from, or null |
 | `content` | what it holds, below |
+| `formats` | its [formatting](#formatting); MAY be left out when empty |
 | `history` | its [edits](#edits), oldest first |
 | `done` | how many of those edits are in effect; the rest have been undone and can be redone |
 | `lastEditAt` | when it was last edited, or null |
@@ -70,6 +73,21 @@ A layer's `content` is an object with exactly one of these fields.
 A floating classification area is written as an object whose `start` and `end` are the numbers of the first and last characters it covers.
 `start` MUST NOT stand after `end` in `atoms.order`.
 
+## Formatting
+
+A transformation layer's formatting is an array with an object for each value it gives a property.
+
+| field | holds |
+| --- | --- |
+| `property` | the property's name |
+| `value` | its value, or an empty string where the layer takes the property away |
+| `paragraph` | true where it formats paragraphs and not text; MAY be left out when false |
+| `atoms` | runs of the characters formatted; for a paragraph, the U+000A that ends the paragraph before it |
+| `start` | true where it formats the document's first paragraph, which no character comes before; MAY be left out when false |
+
+A layer MUST NOT give one character, or one paragraph, two values for a property.
+Characters that no layer shows any more MAY be among those formatted.
+
 ## Edits
 
 | field | holds |
@@ -79,6 +97,7 @@ A floating classification area is written as an object whose `start` and `end` a
 | `killed` | runs of the characters its own layer had created that it deleted |
 | `created` | runs of the characters it created |
 | `floating` | changes it made to floating classification layers: an array of objects with the `layer`'s number, and its areas' [bounds](#bounds) `before` and `after` |
+| `formatted` | changes to its layer's [formatting](#formatting), in order: an array of objects with the `property`, `paragraph`, `atoms` and `start` of what changed, and the value `from` which and `to` which, each null for none in this layer |
 | `revert` | for a [revert](../editing/reverting.md#reverts), the `layer` and `area` it reverted, with that area's `input` and `output` as text |
 
 Every field but `at` MAY be left out when it is empty.
