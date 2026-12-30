@@ -21,6 +21,7 @@ export const FORMS = [
   { extension: "txt", name: "Plain text", type: "text/plain" },
   { extension: "md", name: "Markdown", type: "text/markdown" },
   { extension: "tex", name: "LaTeX", type: "application/x-tex" },
+  { extension: "typ", name: "Typst", type: "text/vnd.typst" },
   {
     extension: "docx",
     name: "Word",
