@@ -8,9 +8,20 @@ Applies to a document's text, the author's collection of documents, how they are
 
 ## Text
 
-A document's text is plain text, with paragraphs separated by line breaks.
+A document's text is a sequence of characters, two of which give it its shape: U+000A ends a paragraph, and U+2028 starts a new line in the same paragraph.
+The editor MUST show where a new paragraph starts differently from where a new line does.
 A document MUST start empty.
 All of a document's text MUST come from its [layers](../overview.md#layer).
+
+## Plain text
+
+Where a document's text leaves the editor as plain text, there MUST be an empty line between paragraphs, one more for each empty paragraph between them, and a line break for each new line in a paragraph.
+
+Where plain text is put in a document, empty lines MUST be read in the same way, and any other line break as a new line in the paragraph.
+Where it has no empty lines, each line break MUST be read as starting a new paragraph.
+
+> [!NOTE]
+> Without empty lines there is no telling which is meant, and most programs give each paragraph one line when copied from.
 
 ## Documents
 
@@ -47,7 +58,7 @@ When a newer version of the editor is ready, it MUST tell the author, and MUST N
 
 ## Export
 
-The author MUST be able to export the active [branch](../overview.md#branch)'s [projection](../overview.md#projection) as plain text.
+The author MUST be able to export the active [branch](../overview.md#branch)'s [projection](../overview.md#projection) as [plain text](#plain-text).
 Export MUST use each layer's current effect, and MUST NOT depend on whether any layer's markings are shown.
 While some text is [hidden](../layers/states.md#hiding-classified-text), export MUST still include it unless the author chooses to leave it out, which they MUST be able to do.
 Export MUST NOT be available while the projection is only partly [computable](../overview.md#computable).
