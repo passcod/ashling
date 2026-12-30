@@ -19,6 +19,8 @@ Enter MUST start a new paragraph, and Shift and Enter together MUST start a new 
 
 A typed change that touches or falls inside an area of the active layer MUST extend that area.
 A typed change with at least one unedited character between it and every area of the active layer MUST make a new area.
+Text typed over a selection MUST become part of a floating classification area that covered all it replaces, and of no other.
+
 How typed changes group into areas MUST depend only on their positions, not on timing or cursor movement.
 
 > [!NOTE]
@@ -39,11 +41,17 @@ The author MUST be able to select a range and declare a classification area ther
 > [!NOTE]
 > Transformation areas have no separate way to be declared: typing over a selection makes a replacement, and deleting it makes a removal.
 
+## Unclassifying
+
+The author MUST be able to take text out of a classification layer, in the active layer when it is a classification layer, or in any floating classification layer: a selected range, the whole area the cursor is in or beside, or all the layer covers.
+Only what was chosen MUST stop being classified: the rest of an area it was part of MUST stay classified, as an area on each side where that is what is left.
+The layer MUST stay, even with no areas left in it, and the text MUST NOT change.
+
 ## Copying and pasting
 
 Text the author selects and copies or cuts MUST take with it what the floating classification layers cover of it, whether or not their markings are shown.
 Where it is pasted, in the same document or another, the same parts of it MUST be classified as they were.
-Where it replaces text, the classifications of what it replaces MUST NOT spread to it.
+Text pasted over other text MUST NOT take on the classifications of what it replaces, wherever it was copied from.
 Pasted strictly inside a floating classification area, it MUST also become part of that area.
 Outside the editor, it MUST paste as [plain text](../document/document.md#plain-text), or with its paragraphs, lines and formatting in programs that take them.
 Plain text MUST NOT have any markup for the formatting.
@@ -66,4 +74,5 @@ Text inserted next to [hidden text](../layers/states.md#hiding-classified-text) 
 The editor MUST keep the individual edits made in the active layer as that layer's edit history.
 Undo and redo MUST act on the active layer's edit history only, and MUST NOT act on a layer the editor finished.
 Undoing every edit in the active layer MUST leave it without areas.
+Taking text out of a floating classification layer MUST be an edit in the active layer's history, and where typing would first start a new transformation layer, so MUST this.
 Undoing an edit MUST bring back the floating classification areas that it removed or shortened, whatever else has been classified since, and MUST NOT take away what has.

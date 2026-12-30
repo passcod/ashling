@@ -106,7 +106,7 @@ Text that has it is formatted with that number, in decimal, as the value of the 
 | --- | --- |
 | `at` | when it was made |
 | `removed` | runs of the characters of the text beneath that it removed, or marked in a fixed classification layer |
-| `killed` | runs of the characters its own layer had created that it deleted |
+| `killed` | runs of the characters its own layer had created that it deleted, or had marked that it unmarked in a fixed classification layer |
 | `created` | runs of the characters it created |
 | `floating` | changes it made to floating classification layers: an array of objects with the `layer`'s number, and its areas' [bounds](#bounds) `before` and `after` |
 | `formatted` | changes to its layer's [formatting](#formatting), in order: an array of objects with the `property`, `paragraph`, `atoms` and `start` of what changed, and the value `from` which and `to` which, each null for none in this layer |
