@@ -7,6 +7,7 @@ use ashling_core::{LINE, PARAGRAPH, SCENE_BREAK, Setting, Styled, Written};
 mod latex;
 mod markdown;
 mod office;
+mod typst;
 
 /// A form a document can be exported in.
 // spec: DOC#formatted-forms
@@ -15,6 +16,7 @@ pub enum Form {
 	Plain,
 	Markdown,
 	Latex,
+	Typst,
 	Word,
 	OpenDocument,
 }
@@ -26,6 +28,7 @@ impl Form {
 			"txt" => Self::Plain,
 			"md" => Self::Markdown,
 			"tex" => Self::Latex,
+			"typ" => Self::Typst,
 			"docx" => Self::Word,
 			"odt" => Self::OpenDocument,
 			_ => return None,
@@ -45,6 +48,7 @@ pub fn export(
 		Form::Plain => ashling_core::to_plain(&written.text).into_bytes(),
 		Form::Markdown => markdown::write(&manuscript()).into_bytes(),
 		Form::Latex => latex::write(&manuscript()).into_bytes(),
+		Form::Typst => typst::write(&manuscript()).into_bytes(),
 		Form::Word => office::docx::write(&manuscript())?,
 		Form::OpenDocument => office::odt::write(&manuscript())?,
 	})
@@ -209,6 +213,16 @@ impl Manuscript {
 	fn base(&self, run: &Run) -> Look {
 		run.named
 			.map_or_else(Look::default, |n| self.styles[n].look)
+	}
+
+	/// The named style to give a run where it can't then be told to leave out part of its look, and
+	/// the look to give it besides.
+	fn additions(&self, run: &Run) -> (Option<usize>, Look) {
+		let base = self.base(run);
+		match run.named {
+			Some(n) if run.look.lacks(base) == Look::default() => (Some(n), run.look.beyond(base)),
+			_ => (None, run.look),
+		}
 	}
 
 	fn has_handwriting(&self) -> bool {

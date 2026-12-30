@@ -105,15 +105,9 @@ fn around(look: Look) -> (String, String) {
 fn paragraph(manuscript: &Manuscript, commands: &[String], runs: &[Run], between: &str) -> String {
 	let mut out = String::new();
 	for run in runs {
-		let base = manuscript.base(run);
-		// A command can't be told to leave out part of its look.
-		let command = run
-			.named
-			.filter(|_| run.look.lacks(base) == Look::default())
-			.map(|n| &commands[n]);
-		let own = command.map_or(run.look, |_| run.look.beyond(base));
+		let (named, own) = manuscript.additions(run);
 		let (mut open, mut close) = around(own);
-		if let Some(command) = command {
+		if let Some(command) = named.map(|n| &commands[n]) {
 			open.insert_str(0, &format!("\\{command}{{"));
 			close.push('}');
 		}

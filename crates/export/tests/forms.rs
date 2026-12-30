@@ -9,7 +9,11 @@ use ashling_core::{Document, Setting, Styled};
 use ashling_export::{Form, export};
 use proptest::prelude::*;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use typst_syntax::{SyntaxKind, SyntaxNode};
 use zip::ZipArchive;
+
+/// Characters with the marks on each.
+type Marked = Vec<(char, String)>;
 
 fn styled(from: usize, to: usize, property: &str, value: &str) -> Styled {
 	Styled {
@@ -118,6 +122,80 @@ fn latex_has_a_command_for_each_named_style() {
 	assert!(!tex.contains("\\noindent \\texttt{Hull"));
 }
 
+// spec: DOC#formatted-forms
+#[test]
+fn typst_has_a_function_for_each_named_style() {
+	let typ = text(&story(), Form::Typst, &[("sceneBreaks", "asterism")]);
+	for part in [
+		"#set document(title: \"A <title>\")",
+		"#let style-ships-voice(body) = [#text(font: mono)[#emph[#body]]]",
+		"\n\n= One & only\n\n",
+		"She said: #emph[go].",
+		"#text(font: mono)[Hull]#style-ships-voice[ breach].",
+		"align(center, [\u{2042}])",
+		"\n#scene-break\n",
+		"Later, \\\nmuch later.",
+	] {
+		assert!(typ.contains(part), "{part} in {typ}");
+	}
+	assert!(!typ.contains("first-line-indent"));
+	let typ = text(&story(), Form::Typst, &[("paragraphs", "indent")]);
+	assert!(typ.contains("first-line-indent"));
+}
+
+/// Each character but space that Typst finds, by paragraph, with its marks.
+fn read_typst(node: &SyntaxNode, marks: &mut Vec<char>, blocks: &mut Vec<(String, Marked)>) {
+	let mut put = |c: char, marks: &[char]| {
+		if !c.is_whitespace() {
+			let mut marks = marks.to_vec();
+			marks.sort_unstable();
+			let block = &mut blocks.last_mut().expect("a block").1;
+			block.push((c, marks.into_iter().collect()));
+		}
+	};
+	match node.kind() {
+		SyntaxKind::Text | SyntaxKind::SmartQuote => {
+			node.leaf_text().chars().for_each(|c| put(c, marks))
+		}
+		SyntaxKind::Escape => put(node.leaf_text().chars().nth(1).expect("escaped"), marks),
+		SyntaxKind::Space | SyntaxKind::Linebreak | SyntaxKind::Hash | SyntaxKind::Semicolon => {}
+		// Only in a paragraph with nothing in it.
+		SyntaxKind::Shorthand if node.leaf_text() == "~" => {}
+		SyntaxKind::Parbreak => blocks.push(("p".into(), Vec::new())),
+		SyntaxKind::Heading => {
+			let level = node.children().next().expect("a marker").leaf_text().len();
+			blocks.push((format!("h{level}"), Vec::new()));
+			for child in node.children().skip(1) {
+				read_typst(child, marks, blocks);
+			}
+			blocks.push(("p".into(), Vec::new()));
+		}
+		SyntaxKind::FuncCall => {
+			let mut children = node.children();
+			marks.push(match &**children.next().expect("a name").leaf_text() {
+				"strong" => 'b',
+				"emph" => 'i',
+				"strike" => 's',
+				"underline" => 'u',
+				"text" => 'm',
+				other => panic!("{other} called"),
+			});
+			let body = children.next().expect("arguments").children().last();
+			for child in body.expect("content").children() {
+				read_typst(child, marks, blocks);
+			}
+			marks.pop();
+		}
+		SyntaxKind::Markup => {
+			for child in node.children() {
+				read_typst(child, marks, blocks);
+			}
+		}
+		SyntaxKind::LeftBracket | SyntaxKind::RightBracket => {}
+		other => panic!("{other:?} in {node:?}"),
+	}
+}
+
 fn file(archive: Vec<u8>, name: &str) -> String {
 	let mut archive = ZipArchive::new(Cursor::new(archive)).expect("a zip archive");
 	let mut contents = String::new();
@@ -172,10 +250,10 @@ fn opendocument_has_named_styles_and_headings_of_its_own() {
 }
 
 /// Each character but space that a CommonMark reader finds, by paragraph, with its marks.
-fn read(markdown: &str) -> Vec<(String, Vec<(char, String)>)> {
-	let mut blocks: Vec<(String, Vec<(char, String)>)> = Vec::new();
+fn read(markdown: &str) -> Vec<(String, Marked)> {
+	let mut blocks: Vec<(String, Marked)> = Vec::new();
 	let mut marks: Vec<&str> = Vec::new();
-	let put = |blocks: &mut Vec<(String, Vec<(char, String)>)>, text: &str, marks: &[&str]| {
+	let put = |blocks: &mut Vec<(String, Marked)>, text: &str, marks: &[&str]| {
 		let mut marks = marks.to_vec();
 		marks.sort_unstable();
 		marks.dedup();
@@ -231,16 +309,13 @@ const MARKS: [(&str, &str, &str); 5] = [
 	("font", "mono", "m"),
 ];
 
-proptest! {
-	#![proptest_config(ProptestConfig { cases: 3000, ..ProptestConfig::default() })]
+/// Text likely to be taken for markup.
+const TEXT: &str = "([a-c1 ]|[ .“)>#*_`~\\[\\]<&\\-+=:|!\\\\;\t\u{2028}é(/@$?'\"{}]|\n){0,24}";
 
-	// spec: DOC#formatted-forms
-	#[test]
-	fn markdown_reads_as_it_was_written(
-		text in "([a-c1 ]|[ .“)>#*_`~\\[\\]<&\\-+=:|!\\\\;\t\u{2028}é]|\n){0,24}",
-		parts in proptest::collection::vec((0..24usize, 1..8usize, 0..5usize), 0..6),
-		headings in proptest::collection::vec((0..24usize, "[12]"), 0..2),
-	) {
+fn formatted() -> impl Strategy<Value = Document> {
+	let parts = proptest::collection::vec((0..24usize, 1..8usize, 0..5usize), 0..6);
+	let headings = proptest::collection::vec((0..24usize, "[12]"), 0..2);
+	(TEXT, parts, headings).prop_map(|(text, parts, headings)| {
 		let length = text.chars().count();
 		let mut formats = Vec::new();
 		for (from, long, mark) in parts {
@@ -249,27 +324,62 @@ proptest! {
 				formats.push(styled(from, (from + long).min(length), property, value));
 			}
 		}
-		formats.extend(headings.iter().map(|(at, level)| styled(*at.min(&length), *at.min(&length), "heading", level)));
-		let doc = document(&text, formats);
-		let view = doc.view();
-		let mut expected = Vec::new();
-		let mut at = 0;
-		for paragraph in text.split('\n') {
-			let heading = view.styled.iter().find(|s| s.paragraph && s.from == at);
-			let kind = heading.map_or_else(|| "p".to_owned(), |h| format!("h{}", h.value));
-			let chars: Vec<(char, String)> = paragraph.chars().enumerate().map(|(i, c)| {
-				let mut marks: Vec<&str> = MARKS.iter().filter(|(property, _, _)| {
-					view.styled.iter().any(|s| s.property == *property && s.from <= at + i && at + i < s.to)
-				}).map(|m| m.2).collect();
-				marks.sort_unstable();
-				(c, marks.concat())
-			}).filter(|(c, _)| !c.is_whitespace()).collect();
-			at += paragraph.chars().count() + 1;
-			if !chars.is_empty() {
-				expected.push((kind, chars));
+		formats.extend(headings.iter().map(|(at, level)| {
+			let at = *at.min(&length);
+			styled(at, at, "heading", level)
+		}));
+		document(&text, formats)
+	})
+}
+
+/// What a reader should find in a document.
+fn expected(doc: &Document) -> Vec<(String, Marked)> {
+	let view = doc.view();
+	let mut expected = Vec::new();
+	let mut at = 0;
+	for paragraph in view.text.split('\n') {
+		let heading = view.styled.iter().find(|s| s.paragraph && s.from == at);
+		let kind = heading.map_or_else(|| "p".to_owned(), |h| format!("h{}", h.value));
+		let mut chars = Vec::new();
+		for (at, c) in (at..).zip(paragraph.chars()) {
+			let has = |property: &str| {
+				let mut styled = view.styled.iter().filter(|s| s.property == property);
+				styled.any(|s| s.from <= at && at < s.to)
+			};
+			let mut marks: Vec<&str> = MARKS.iter().filter(|m| has(m.0)).map(|m| m.2).collect();
+			marks.sort_unstable();
+			if !c.is_whitespace() {
+				chars.push((c, marks.concat()));
 			}
 		}
-		let written = self::text(&doc, Form::Markdown, &[]);
-		prop_assert_eq!(read(&written), expected, "{}", written);
+		at += paragraph.chars().count() + 1;
+		if !chars.is_empty() {
+			expected.push((kind, chars));
+		}
+	}
+	expected
+}
+
+proptest! {
+	#![proptest_config(ProptestConfig { cases: 3000, ..ProptestConfig::default() })]
+
+	// spec: DOC#formatted-forms
+	#[test]
+	fn markdown_reads_as_it_was_written(doc in formatted()) {
+		let written = text(&doc, Form::Markdown, &[]);
+		prop_assert_eq!(read(&written), expected(&doc), "{}", written);
+	}
+
+	// spec: DOC#formatted-forms
+	#[test]
+	fn typst_reads_as_it_was_written(doc in formatted()) {
+		let written = text(&doc, Form::Typst, &[]);
+		let (_, body) = written.split_once("\n\n").expect("a body");
+		let root = typst_syntax::parse(body);
+		prop_assert!(root.errors_and_warnings().0.is_empty(), "{:?} in {}", root, body);
+		let mut blocks = vec![("p".to_owned(), Vec::new())];
+		read_typst(&root, &mut Vec::new(), &mut blocks);
+		blocks.retain(|(_, chars)| !chars.is_empty());
+		prop_assert_eq!(blocks, expected(&doc), "{}", body);
 	}
 }
