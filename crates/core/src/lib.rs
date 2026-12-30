@@ -7,11 +7,12 @@ pub use crate::{
 	dictation::{Aside, AsideKind, sentences},
 	document::{Branch, BranchId, Document, ForkOrigin, Refusal, State},
 	edit::Side,
+	format::{Styled, StyledBy},
 	layer::{Kind, LayerId, RevertRecord},
 	op::{IDLE, Op},
-	prose::{LINE, PARAGRAPH, from_plain, to_plain},
+	prose::{LINE, PARAGRAPH, SCENE_BREAK, from_plain, to_plain},
 	saved::Unreadable,
-	view::{AreaView, Boundary, Hidden, LayerView, Mark, Span, View},
+	view::{AreaView, Boundary, Hidden, LayerView, Mark, Setting, Span, View},
 };
 
 mod atoms;
@@ -20,6 +21,7 @@ mod dictation;
 mod document;
 mod edit;
 mod fork;
+mod format;
 mod layer;
 mod op;
 mod prose;

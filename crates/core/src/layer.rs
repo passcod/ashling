@@ -2,7 +2,11 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{atoms::AtomId, saved::runs};
+use crate::{
+	atoms::AtomId,
+	format::{Formatting, Reformatting},
+	saved::runs,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -116,11 +120,26 @@ pub struct Edit {
 	pub created: Vec<AtomId>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub floating: Vec<FloatingChange>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub formatted: Vec<Reformatting>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub revert: Option<RevertRecord>,
 }
 
 impl Edit {
+	/// An edit that does nothing yet.
+	pub fn new(at: u64) -> Self {
+		Self {
+			at,
+			removed: Vec::new(),
+			killed: Vec::new(),
+			created: Vec::new(),
+			floating: Vec::new(),
+			formatted: Vec::new(),
+			revert: None,
+		}
+	}
+
 	pub fn touches(&self, atom: AtomId) -> bool {
 		self.removed.contains(&atom) || self.created.contains(&atom)
 	}
@@ -134,6 +153,9 @@ pub struct Layer {
 	pub started_at: u64,
 	pub origin: Option<LayerId>,
 	pub content: Content,
+	/// What it formats. May hold atoms that are no longer in the text.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub formats: Vec<Formatting>,
 	pub history: Vec<Edit>,
 	/// How many edits of the history are in effect; the rest can be redone.
 	pub done: usize,
@@ -151,6 +173,7 @@ impl Layer {
 			started_at: at,
 			origin: None,
 			content: Content::new(kind, floating),
+			formats: Vec::new(),
 			history: Vec::new(),
 			done: 0,
 			last_edit_at: None,

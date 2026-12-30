@@ -1,4 +1,4 @@
-use ashling_core::{Classified, Document, Kind, Side};
+use ashling_core::{Classified, Document, Kind, Side, Styled};
 use proptest::prelude::*;
 
 use crate::START;
@@ -24,6 +24,19 @@ enum Action {
 		text: String,
 		classified: (usize, usize),
 		label: String,
+		styled: Option<(bool, String)>,
+	},
+	Format {
+		at: usize,
+		len: usize,
+		paragraph: bool,
+		property: String,
+		value: String,
+	},
+	TypeStyled {
+		at: usize,
+		text: String,
+		value: String,
 	},
 	NewLayer {
 		kind: Kind,
@@ -53,8 +66,12 @@ fn action() -> impl Strategy<Value = Action> {
 	prop_oneof![
 		6 => (any::<usize>(), 0..4usize, "[a-c \n]{0,4}", side, prop_oneof![Just(1u64), Just(4_000_000)])
 			.prop_map(|(at, del, text, side, wait)| Action::Type { at, del, text, side, wait }),
-		2 => (any::<usize>(), 0..6usize, "[a-c \n]{0,6}", (0..6usize, 0..8usize), "[NM]")
-			.prop_map(|(at, del, text, classified, label)| Action::Paste { at, del, text, classified, label }),
+		2 => (any::<usize>(), 0..6usize, "[a-c \n]{0,6}", (0..6usize, 0..8usize), "[NM]", proptest::option::of((any::<bool>(), "[vw]?")))
+			.prop_map(|(at, del, text, classified, label, styled)| Action::Paste { at, del, text, classified, label, styled }),
+		3 => (any::<usize>(), 0..6usize, any::<bool>(), "[pq]", "[vw]?")
+			.prop_map(|(at, len, paragraph, property, value)| Action::Format { at, len, paragraph, property, value }),
+		1 => (any::<usize>(), "[a-c\n]{1,3}", "[vw]?")
+			.prop_map(|(at, text, value)| Action::TypeStyled { at, text, value }),
 		2 => (any::<usize>(), 1..5usize, proptest::option::of("[x-z]{0,3}"), any::<bool>())
 			.prop_map(|(at, len, output, floating)| Action::Declare { at, len, output, floating }),
 		1 => prop_oneof![
@@ -96,6 +113,7 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 			text,
 			classified: (start, end),
 			label,
+			styled,
 		} => {
 			let from = at % (len + 1);
 			let to = (from + del).min(len);
@@ -105,7 +123,50 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 				from: *start,
 				to: *end,
 			};
-			doc.paste(from, to, text, vec![classified], *now, None)
+			let styled = styled.iter().map(|(paragraph, value)| Styled {
+				from: *start,
+				to: if *paragraph { *start } else { *end },
+				paragraph: *paragraph,
+				property: "p".into(),
+				value: value.clone(),
+			});
+			doc.paste(
+				from,
+				to,
+				text,
+				vec![classified],
+				styled.collect(),
+				*now,
+				None,
+			)
+		}
+		Action::Format {
+			at,
+			len: n,
+			paragraph,
+			property,
+			value,
+		} => {
+			let from = at % (len + 1);
+			let styled = Styled {
+				from,
+				to: (from + n).min(len),
+				paragraph: *paragraph,
+				property: property.clone(),
+				value: value.clone(),
+			};
+			doc.format(styled, *now)
+		}
+		Action::TypeStyled { at, text, value } => {
+			let from = at % (len + 1);
+			let styled = Styled {
+				from,
+				to: from + text.chars().count(),
+				paragraph: false,
+				property: "p".into(),
+				value: value.clone(),
+			};
+			doc.type_styled(from, from, text, vec![styled], *now, None)
 		}
 		Action::Declare {
 			at,
@@ -169,6 +230,17 @@ proptest! {
 			log.extend(ops);
 			let view = doc.view();
 
+			// spec: FMT#formatting-and-layers
+			if let Action::Format { .. } = action {
+				prop_assert_eq!(&view.text, &before.view().text);
+			}
+			let shown: Vec<char> = view.text.chars().collect();
+			for s in &view.styled {
+				prop_assert!(!s.value.is_empty() && s.to <= shown.len());
+				prop_assert_eq!(s.paragraph, s.from == s.to);
+				prop_assert!(!s.paragraph || s.from == 0 || shown[s.from - 1] == '\n');
+			}
+
 			// spec: STK#computability
 			if view.editable {
 				prop_assert!(view.hidden.is_empty(), "every branch is wholly computable");
@@ -188,7 +260,9 @@ proptest! {
 				let mut peeked = doc.clone();
 				peeked.change_state(layer.id, false, true).expect("unapply");
 				peeked.exit_preview().expect("leave");
-				prop_assert_eq!(peeked.view().text, view.text.clone());
+				let peeked = peeked.view();
+				prop_assert_eq!(peeked.text, view.text.clone());
+				prop_assert_eq!(peeked.styled, view.styled.clone());
 			}
 		}
 
@@ -239,7 +313,7 @@ proptest! {
 					run(&mut doc, &mut now, action);
 					model.splice(from..to, text.chars());
 				}
-				Action::NewLayer { .. } => {
+				Action::NewLayer { .. } | Action::Format { .. } => {
 					run(&mut doc, &mut now, action);
 				}
 				Action::State { layer, shown, .. } => {

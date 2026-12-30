@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	document::{Document, Refusal},
 	edit::Side,
+	format::Styled,
 	layer::{Kind, LayerId},
 	op::Op,
+	prose::PARAGRAPH,
 };
 
 /// Part of a text that a floating classification layer covers. Offsets count characters.
@@ -42,8 +44,8 @@ impl Document {
 		found
 	}
 
-	/// Puts text in place of the range `from..to` as if typed, classified as it was where it was
-	/// copied from. Returns the operations to log.
+	/// Puts text in place of the range `from..to` as if typed, classified and formatted as it was
+	/// where it was copied from. Returns the operations to log.
 	// spec: EDT#copying-and-pasting
 	pub fn paste(
 		&mut self,
@@ -51,35 +53,48 @@ impl Document {
 		to: usize,
 		text: &str,
 		classified: Vec<Classified>,
+		styled: Vec<Styled>,
 		now: u64,
 		side: Option<Side>,
 	) -> Result<Vec<Op>, Refusal> {
-		let before = self.clone();
+		let length = text.chars().count();
+		let place = |at: usize| from + at.min(length);
+		let areas = classified
+			.into_iter()
+			.map(|c| Classified {
+				from: place(c.from),
+				to: place(c.to),
+				..c
+			})
+			.collect();
+
+		// spec: FMT#text-put-in
+		let shown: Vec<char> = self.view().text.chars().collect();
+		let starts = from == 0 || shown.get(from - 1) == Some(&PARAGRAPH);
+		let alone = shown.get(to).is_none_or(|&c| c == PARAGRAPH) || text.contains(PARAGRAPH);
+		let styled: Vec<Styled> = styled
+			.into_iter()
+			.filter(|s| !s.paragraph || s.from > 0 || (starts && alone))
+			.map(|s| Styled {
+				from: place(s.from),
+				to: place(s.to),
+				..s
+			})
+			.collect();
 		let put = Op::Paste {
 			from,
 			to,
 			text: text.to_owned(),
 			at: now,
 			side,
+			dressed: styled.iter().any(|s| !s.paragraph),
 		};
-		let mut ops = self.run(self.transformation_layer_first(now, true, put))?;
-		let length = text.chars().count();
-		let areas = classified
-			.into_iter()
-			.map(|c| Classified {
-				from: from + c.from.min(length),
-				to: from + c.to.min(length),
-				..c
-			})
-			.collect();
-		match self.classify(areas, now) {
-			Ok(more) => ops.extend(more),
-			Err(refusal) => {
-				*self = before;
-				return Err(refusal);
-			}
-		}
-		Ok(ops)
+		self.together(|doc| {
+			let mut ops = doc.run(doc.transformation_layer_first(now, true, put))?;
+			ops.extend(doc.dress(styled, now)?);
+			ops.extend(doc.classify(areas, now)?);
+			Ok(ops)
+		})
 	}
 
 	/// Classifies parts of the text in the layers named, starting those there aren't.
@@ -191,7 +206,7 @@ mod tests {
 
 		let mut to = written("Start end.");
 		let ops = to
-			.paste(6, 6, "o é𝄞. Three.", copied.clone(), 1, None)
+			.paste(6, 6, "o é𝄞. Three.", copied.clone(), Vec::new(), 1, None)
 			.expect("pasted");
 		assert_eq!(to.view().text, "Start o é𝄞. Three.end.");
 		is(
@@ -200,7 +215,7 @@ mod tests {
 		);
 
 		// The layers are there now.
-		to.paste(0, 0, "o é𝄞. Three.", copied, 2, None)
+		to.paste(0, 0, "o é𝄞. Three.", copied, Vec::new(), 2, None)
 			.expect("pasted");
 		is(
 			&areas(&to),
@@ -226,7 +241,7 @@ mod tests {
 		cover(&mut doc, Some("Notes"), 5, 9);
 		let copied = doc.classified(5, 9);
 		doc.type_change(5, 9, "", 1, None).expect("cut");
-		doc.paste(0, 0, "Two. ", copied, 1, Some(Side::Before))
+		doc.paste(0, 0, "Two. ", copied, Vec::new(), 1, Some(Side::Before))
 			.expect("pasted");
 		is(&areas(&doc), &[("Notes", &["One."]), ("Notes", &["Two."])]);
 
@@ -258,7 +273,7 @@ mod tests {
 				from: 2,
 				to: 3,
 			};
-			doc.paste(from, to, "a b c", vec![copied], 1, None)
+			doc.paste(from, to, "a b c", vec![copied], Vec::new(), 1, None)
 				.expect("pasted");
 			let left: String = text.chars().take(from).collect();
 			let right: String = text.chars().skip(to).collect();

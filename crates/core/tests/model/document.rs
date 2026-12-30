@@ -99,7 +99,7 @@ fn unreadable_documents_are_refused() {
 		Err(Unreadable::Damaged(_))
 	));
 	assert_eq!(
-		Document::restore(&saved.replacen("\"version\":1", "\"version\":2", 1)),
-		Err(Unreadable::Version(2))
+		Document::restore(&saved.replacen("\"version\":1", "\"version\":3", 1)),
+		Err(Unreadable::Version(3))
 	);
 }

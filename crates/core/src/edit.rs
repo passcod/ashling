@@ -34,7 +34,7 @@ enum Want {
 }
 
 impl Document {
-	fn require_editable(&self) -> Result<(), Refusal> {
+	pub(crate) fn require_editable(&self) -> Result<(), Refusal> {
 		if self.is_editable() {
 			Ok(())
 		} else {
@@ -42,7 +42,7 @@ impl Document {
 		}
 	}
 
-	fn active_transformation(&self) -> Result<LayerId, Refusal> {
+	pub(crate) fn active_transformation(&self) -> Result<LayerId, Refusal> {
 		self.active_layer()
 			.filter(|&l| self.layer(l).content.kind() == Kind::Transformation)
 			.ok_or(Refusal::NeedsTransformationLayer)
@@ -129,7 +129,7 @@ impl Document {
 	) -> Result<(), Refusal> {
 		self.require_editable()?;
 		let active = self.active_transformation()?;
-		self.replace_in(active, from, to, text, at, side, false)
+		self.replace_in(active, from, to, text, at, side, false, false)
 	}
 
 	/// The same with text that is classified apart from what it replaces.
@@ -141,10 +141,11 @@ impl Document {
 		text: &str,
 		at: u64,
 		side: Option<Side>,
+		dressed: bool,
 	) -> Result<(), Refusal> {
 		self.require_editable()?;
 		let active = self.active_transformation()?;
-		self.replace_in(active, from, to, text, at, side, true)
+		self.replace_in(active, from, to, text, at, side, true, dressed)
 	}
 
 	/// The same in a layer the editor finished, wherever it is in the stack.
@@ -164,7 +165,7 @@ impl Document {
 		if !self.layer(layer).finished {
 			return Err(Refusal::NotActive);
 		}
-		self.replace_in(layer, from, to, text, at, None, false)
+		self.replace_in(layer, from, to, text, at, None, false, false)
 	}
 
 	#[expect(
@@ -180,6 +181,7 @@ impl Document {
 		at: u64,
 		side: Option<Side>,
 		apart: bool,
+		dressed: bool,
 	) -> Result<(), Refusal> {
 		let ctx = self.ctx(true);
 		let t = ctx.index_of(target).expect("in the stack");
@@ -223,6 +225,7 @@ impl Document {
 		}
 		// A replacement's output goes right after its input. Inserted text goes after every atom
 		// no longer in the text at that point, so it lands after what lower layers removed there.
+		let alike = self.alike(&visible, from, to);
 		let slot = if from < to {
 			visible[to - 1] + 1
 		} else {
@@ -231,14 +234,16 @@ impl Document {
 		drop(ctx);
 
 		let created = self.atoms.insert(slot, text);
+		if let Some(alike) = alike.filter(|_| !dressed) {
+			self.join(&created, alike, false);
+		}
 		let floating = self.adjust_floating(&floating, from, to, slot, &created, side, apart);
 		let edit = Edit {
-			at,
 			removed,
 			killed,
 			created,
 			floating,
-			revert: None,
+			..Edit::new(at)
 		};
 		let layer = self.layer_mut(target);
 		apply_edit(&mut layer.content, &edit, true);
@@ -403,12 +408,8 @@ impl Document {
 					return Err(Refusal::Empty);
 				}
 				let edit = Edit {
-					at,
 					removed,
-					killed: Vec::new(),
-					created: Vec::new(),
-					floating: Vec::new(),
-					revert: None,
+					..Edit::new(at)
 				};
 				let layer = self.layer_mut(target);
 				apply_edit(&mut layer.content, &edit, true);
@@ -449,16 +450,12 @@ impl Document {
 				kept.push(Bounds { start, end });
 				kept.sort_by_key(|b| self.atoms.index(b.start));
 				let edit = Edit {
-					at,
-					removed: Vec::new(),
-					killed: Vec::new(),
-					created: Vec::new(),
 					floating: vec![FloatingChange {
 						layer: target,
 						before,
 						after: kept.clone(),
 					}],
-					revert: None,
+					..Edit::new(at)
 				};
 				let layer = self.layer_mut(target);
 				layer.content = Content::Floating { areas: kept };
@@ -517,11 +514,12 @@ impl Document {
 			(None, Some((_, hi))) => hi + 1,
 			(None, None) => unreachable!("area not empty"),
 		};
-		let restored = if input_free {
-			self.atoms.text(reverted.input.iter().copied())
+		let originals = if input_free {
+			reverted.input.clone()
 		} else {
-			String::new()
+			Vec::new()
 		};
+		let restored = self.atoms.text(originals.iter().copied());
 		let record = RevertRecord {
 			layer,
 			area,
@@ -531,13 +529,16 @@ impl Document {
 		drop(ctx);
 
 		let created = self.atoms.insert(slot, &restored);
+		for (&new, &old) in created.iter().zip(&originals) {
+			self.join(&[new], old, false);
+			self.join(&[new], old, true);
+		}
 		let edit = Edit {
-			at,
 			removed,
 			killed,
 			created,
-			floating: Vec::new(),
 			revert: Some(record),
+			..Edit::new(at)
 		};
 		let layer = self.layer_mut(active);
 		apply_edit(&mut layer.content, &edit, true);
@@ -580,6 +581,7 @@ impl Document {
 		.clone();
 		let layer = self.layer_mut(active);
 		apply_edit(&mut layer.content, &edit, forward);
+		layer.step_formats(&edit, forward);
 		if forward {
 			layer.done += 1;
 		} else {

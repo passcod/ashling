@@ -8,8 +8,10 @@ use crate::{
 	layer::{Bounds, Content},
 };
 
-/// The version of the saved form this code writes, and the only one it reads.
-const VERSION: u32 = 1;
+/// The version of the saved form this code writes.
+const VERSION: u32 = 2;
+/// The one it writes where nothing would be lost, for editors that don't know the latest.
+const PLAIN: u32 = 1;
 
 #[derive(Serialize)]
 struct Saving<'a> {
@@ -57,7 +59,8 @@ impl Document {
 	pub fn save(&self) -> Result<String, Unreadable> {
 		let damaged = |why: String| Unreadable::Damaged(why);
 		let json = serde_json::to_string(&Saving {
-			version: VERSION,
+			// spec: SAV#file
+			version: if self.is_styled() { VERSION } else { PLAIN },
 			document: self,
 		})
 		.map_err(|e| damaged(e.to_string()))?;
@@ -72,7 +75,7 @@ impl Document {
 	pub fn restore(json: &str) -> Result<Self, Unreadable> {
 		let damaged = |e: serde_json::Error| Unreadable::Damaged(e.to_string());
 		let Header { version } = serde_json::from_str(json).map_err(damaged)?;
-		if version != VERSION {
+		if ![PLAIN, VERSION].contains(&version) {
 			return Err(Unreadable::Version(version));
 		}
 		let Saved { document } = serde_json::from_str(json).map_err(damaged)?;
@@ -112,8 +115,10 @@ impl Document {
 					&& e.floating
 						.iter()
 						.all(|c| layer(c.layer.0) && c.before.iter().chain(&c.after).all(bounds))
+					&& e.formatted.iter().flat_map(|c| &c.atoms).all(atom)
 			});
-			if !content || !history {
+			let formats = l.formats.iter().flat_map(|f| &f.atoms).all(atom);
+			if !content || !history || !formats {
 				return Some("a layer refers to text that doesn't exist");
 			}
 		}

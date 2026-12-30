@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	document::{Document, Refusal},
 	edit::Side,
+	format::Styled,
 	layer::{Kind, LayerId},
+	prose::PARAGRAPH,
 };
 
 /// The idle time after which typing starts a new layer, in milliseconds.
@@ -39,6 +41,9 @@ pub enum Op {
 		text: String,
 		at: u64,
 		side: Option<Side>,
+		/// Whether it has formatting of its own, and so isn't formatted like what is around it.
+		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+		dressed: bool,
 	},
 	/// A change to a finished layer, which may have others above it.
 	Extend {
@@ -55,6 +60,22 @@ pub enum Op {
 		output: Option<String>,
 		at: u64,
 	},
+	/// Gives characters, or the paragraphs a range touches, a value for a property.
+	Format {
+		from: usize,
+		to: usize,
+		paragraph: bool,
+		property: String,
+		value: String,
+		at: u64,
+		/// Whether it goes with the edit before it.
+		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+		amend: bool,
+	},
+	Style {
+		setting: String,
+		value: Option<String>,
+	},
 	SetState {
 		layer: LayerId,
 		applied: bool,
@@ -69,6 +90,14 @@ pub enum Op {
 	LeavePreview,
 	Undo,
 	Redo,
+}
+
+/// A change, made another way.
+struct Moved {
+	from: usize,
+	to: usize,
+	text: String,
+	styled: Vec<Styled>,
 }
 
 impl Document {
@@ -99,7 +128,24 @@ impl Document {
 				text,
 				at,
 				side,
-			} => self.put(*from, *to, text, *at, *side),
+				dressed,
+			} => self.put(*from, *to, text, *at, *side, *dressed),
+			Op::Format {
+				from,
+				to,
+				paragraph,
+				property,
+				value,
+				at,
+				amend,
+			} => self.reformat(*from, *to, *paragraph, property, value, *at, *amend),
+			Op::Style { setting, value } => {
+				match value {
+					Some(value) => self.style.insert(setting.clone(), value.clone()),
+					None => self.style.remove(setting),
+				};
+				Ok(())
+			}
 			Op::Extend {
 				layer,
 				from,
@@ -189,14 +235,124 @@ impl Document {
 		now: u64,
 		side: Option<Side>,
 	) -> Result<Vec<Op>, Refusal> {
+		self.type_styled(from, to, text, Vec::new(), now, side)
+	}
+
+	/// The same, with formatting chosen for it.
+	pub fn type_styled(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		styled: Vec<Styled>,
+		now: u64,
+		side: Option<Side>,
+	) -> Result<Vec<Op>, Refusal> {
+		let Moved {
+			from,
+			to,
+			text,
+			styled: moved,
+		} = self.keep_paragraphs(from, to, text);
 		let change = Op::Change {
 			from,
 			to,
-			text: text.to_owned(),
+			text,
 			at: now,
 			side,
 		};
-		self.run(self.transformation_layer_first(now, true, change))
+		let change = self.transformation_layer_first(now, true, change);
+		if styled.is_empty() && moved.is_empty() {
+			return self.run(change);
+		}
+		self.together(|doc| {
+			let mut ops = doc.run(change)?;
+			ops.extend(doc.dress([styled, moved].concat(), now)?);
+			Ok(ops)
+		})
+	}
+
+	/// Leaves the document as it was if what is done is refused.
+	pub(crate) fn together<T>(
+		&mut self,
+		act: impl FnOnce(&mut Self) -> Result<T, Refusal>,
+	) -> Result<T, Refusal> {
+		let before = self.clone();
+		act(self).inspect_err(|_| *self = before)
+	}
+
+	/// The same change made so that paragraphs keep their formatting when others are added or taken
+	/// away in front of them. A paragraph's formatting goes with the break that starts it, and which
+	/// of two breaks in a row is added or removed makes no other difference.
+	// spec: FMT#formatting-of-paragraphs
+	fn keep_paragraphs(&self, from: usize, to: usize, text: &str) -> Moved {
+		let as_is = |styled| Moved {
+			from,
+			to,
+			text: text.to_owned(),
+			styled,
+		};
+		let adds = from == to && text.ends_with(PARAGRAPH);
+		let removes = from + 1 == to && text.is_empty();
+		if !adds && !removes {
+			return as_is(Vec::new());
+		}
+		let shown: Vec<char> = self.view().text.chars().collect();
+		let starts = from == 0 || shown.get(from - 1) == Some(&PARAGRAPH);
+		if !starts || to > shown.len() {
+			return as_is(Vec::new());
+		}
+		if adds {
+			let formats = self.paragraph_formats(from);
+			if formats.is_empty() || shown.get(from).is_none_or(|&c| c == PARAGRAPH) {
+				return as_is(Vec::new());
+			}
+			if from > 0 {
+				let mut text = text.to_owned();
+				text.pop();
+				text.insert(0, PARAGRAPH);
+				return Moved {
+					from: from - 1,
+					to: to - 1,
+					text,
+					styled: Vec::new(),
+				};
+			}
+			let at = text.chars().count();
+			let there = formats.iter().map(|s| Styled {
+				from: at,
+				to: at,
+				..s.clone()
+			});
+			let here = formats.iter().map(|s| Styled {
+				value: String::new(),
+				..s.clone()
+			});
+			return as_is(there.chain(here).collect());
+		}
+		let plain = |at| self.paragraph_formats(at).is_empty();
+		if shown[from] != PARAGRAPH || (plain(from) && plain(from + 1)) {
+			return as_is(Vec::new());
+		}
+		if from > 0 {
+			return Moved {
+				from: from - 1,
+				to: to - 1,
+				text: String::new(),
+				styled: Vec::new(),
+			};
+		}
+		let next = self.paragraph_formats(1);
+		let gone = self.paragraph_formats(0).into_iter().map(|s| Styled {
+			value: String::new(),
+			..s
+		});
+		let moved = next.into_iter().map(|s| Styled {
+			from: 0,
+			to: 0,
+			..s
+		});
+		as_is(gone.chain(moved).collect())
 	}
 
 	pub fn declare_area(

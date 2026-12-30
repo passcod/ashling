@@ -5,6 +5,7 @@ use ashling_core::{Document, Kind, LayerId, Op, Side, View};
 mod branches;
 mod document;
 mod editing;
+mod formatting;
 mod layers;
 mod properties;
 mod reverting;

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	atoms::AtomId,
 	document::{Area, Ctx, Document, Refusal},
+	format::{Styled, StyledBy, formatted, showing},
 	layer::{Content, Kind, LayerId, RevertRecord},
 	prose::{LINE, PARAGRAPH, breaks, to_plain},
 };
@@ -23,8 +24,22 @@ pub struct View {
 	pub boundaries: Vec<Boundary>,
 	/// The active branch's layers, bottom to top.
 	pub layers: Vec<LayerView>,
+	/// The formatting that shows.
+	pub styled: Vec<Styled>,
+	/// What layers whose markings are shown format.
+	pub styled_by: Vec<StyledBy>,
+	/// How the whole document looks, where that isn't left to the author's default.
+	pub style: Vec<Setting>,
 	pub can_undo: bool,
 	pub can_redo: bool,
+}
+
+/// A setting of the document's style.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Setting {
+	pub setting: String,
+	pub value: String,
 }
 
 /// A range of the text.
@@ -79,6 +94,8 @@ pub struct LayerView {
 	pub origin: Option<LayerId>,
 	pub origin_label: Option<String>,
 	pub areas: Vec<AreaView>,
+	/// How many places it formats.
+	pub formatted: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +165,11 @@ impl Document {
 			out
 		};
 
+		let offset = |a: AtomId| {
+			let i = self.atoms.index(a);
+			present[i].then(|| offset_before[i])
+		};
+		let mut styled_by = Vec::new();
 		let mut marks = Vec::new();
 		let mut boundaries = Vec::new();
 		let mut layers = Vec::new();
@@ -232,6 +254,14 @@ impl Document {
 					}
 				}
 			}
+			let formatted = formatted(layer, &offset);
+			let places = formatted.len();
+			if shown {
+				styled_by.extend(formatted.into_iter().map(|styled| StyledBy {
+					layer: layer.id,
+					styled,
+				}));
+			}
 			layers.push(LayerView {
 				id: layer.id,
 				label: layer.label(),
@@ -243,11 +273,17 @@ impl Document {
 				origin: layer.origin,
 				origin_label: layer.origin.map(|o| self.layer(o).label()),
 				areas,
+				formatted: places,
 			});
 		}
 
 		let editable = self.is_editable();
 		let active = self.active_layer().map(|l| self.layer(l));
+		let styled = showing(&ctx, &offset);
+		let style = self.style.iter().map(|(setting, value)| Setting {
+			setting: setting.clone(),
+			value: value.clone(),
+		});
 		View {
 			text,
 			editable,
@@ -255,6 +291,9 @@ impl Document {
 			marks,
 			boundaries,
 			layers,
+			styled,
+			styled_by,
+			style: style.collect(),
 			can_undo: editable && active.is_some_and(|l| !l.finished && l.done > 0),
 			can_redo: editable && active.is_some_and(|l| !l.finished && l.done < l.history.len()),
 		}

@@ -5,6 +5,10 @@ pub const PARAGRAPH: char = '\n';
 /// Starts a new line in the same paragraph.
 pub const LINE: char = '\u{2028}';
 
+/// A scene break, as the only character of a paragraph.
+// spec: FMT#scene-breaks
+pub const SCENE_BREAK: char = '\u{2042}';
+
 pub(crate) fn breaks(c: char) -> bool {
 	c == PARAGRAPH || c == LINE
 }

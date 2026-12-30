@@ -101,6 +101,8 @@ pub struct Document {
 	pub(crate) layers: Vec<Layer>,
 	pub(crate) branches: Vec<Branch>,
 	pub(crate) active: BranchId,
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub(crate) style: BTreeMap<String, String>,
 }
 
 impl Default for Document {
@@ -122,6 +124,7 @@ impl Document {
 				states: BTreeMap::new(),
 			}],
 			active: BranchId(0),
+			style: BTreeMap::new(),
 		}
 	}
 
