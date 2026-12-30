@@ -47,6 +47,8 @@ pub struct Account {
 	version: u32,
 	pub created: u64,
 	pub passkeys: Vec<KeptPasskey>,
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub style: BTreeMap<String, String>,
 	pub sessions: Vec<KeptSession>,
 }
 
@@ -56,6 +58,7 @@ impl Account {
 			version: VERSION,
 			created: now(),
 			passkeys: vec![KeptPasskey::new(key)],
+			style: BTreeMap::new(),
 			sessions: Vec::new(),
 		}
 	}

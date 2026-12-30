@@ -18,6 +18,7 @@ The server keeps:
 - your documents, including their titles, layers and edit history, so also text you have since deleted from them
 - recordings of your voice that you made in Ashling or added to it, including those made before you signed in, and their transcripts
 - the public keys of your passkeys, any names you give them, when each was added and last used, and a random identifier for your account
+- how you like documents to look, if you've chosen
 - when and with which passkey you signed in, for each browser that is signed in
 - which invite the account was created with
 

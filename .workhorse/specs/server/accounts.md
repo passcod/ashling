@@ -47,6 +47,11 @@ What identifies a session MUST NOT be readable by scripts, be sent to any other 
 
 The server MUST refuse any request concerning accounts that another site's page makes.
 
+## Defaults
+
+An account holds the author's defaults for the [style of documents](../editing/formatting.md#document-style), which a signed-in author can change.
+The server MUST take settings and values it doesn't know, of up to 50 characters each, and up to 50 settings.
+
 ## What is kept
 
 An account's record MUST be kept at `accounts/<account>`, and an invite's at `invites/<hash>`, where the hash is the SHA-256 of the code in lowercase hexadecimal.
@@ -57,6 +62,7 @@ Each is a JSON object with a `version` of 1, and dates are in milliseconds since
 | `version` | the version of the form |
 | `created` | when the account was created |
 | `passkeys` | for each passkey, its public `key`, its `name` if it has one, when it was `added` and when it was last `used` |
+| `style` | the author's [defaults](#defaults), as an object from each setting to its value; left out when there are none |
 | `sessions` | for each session, the `hash` of its secret, the identifier of the `passkey` that began it, and when it `began` |
 
 | invite field | content |

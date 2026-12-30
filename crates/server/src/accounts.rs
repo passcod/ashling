@@ -1,7 +1,7 @@
 //! Creating accounts and signing in to them.
 
 use std::{
-	collections::HashMap,
+	collections::{BTreeMap, HashMap},
 	sync::{Arc, Mutex, MutexGuard, PoisonError},
 	time::{Duration, Instant},
 };
@@ -42,6 +42,9 @@ const CEREMONY: Duration = Duration::from_secs(5 * 60);
 const MOST_CEREMONIES: usize = 10_000;
 /// The most characters in a passkey's name.
 const LONGEST_NAME: usize = 100;
+/// The most characters in a setting or its value.
+const LONGEST_SETTING: usize = 50;
+const MOST_SETTINGS: usize = 50;
 /// How many times to try a change again when something else changed the account meanwhile.
 const TRIES: usize = 5;
 
@@ -157,7 +160,7 @@ impl Accounts {
 
 	pub(crate) fn routes(self, helpers: Helpers) -> Router {
 		Router::new()
-			.route("/account", get(show))
+			.route("/account", get(show).patch(set_defaults))
 			.route("/accounts", post(start_creating))
 			.route("/accounts/finish", post(finish_creating))
 			.route("/session", post(start_signing_in).delete(sign_out))
@@ -336,6 +339,7 @@ fn identifier(passkey: &Passkey) -> String {
 struct Shown {
 	id: Uuid,
 	passkeys: Vec<ShownPasskey>,
+	style: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -366,6 +370,7 @@ fn shown(session: &Session, account: &Account) -> Result<Json<Shown>, Refused> {
 				}
 			})
 			.collect(),
+		style: account.style.clone(),
 	}))
 }
 
@@ -408,6 +413,45 @@ async fn same_site_only(
 
 async fn show(State(accounts): State<Accounts>, jar: CookieJar) -> Result<Json<Shown>, Refused> {
 	let (session, account) = accounts.signed_in(&jar).await?;
+	shown(&session, &account)
+}
+
+#[derive(Deserialize)]
+struct Defaults {
+	/// What to change, to nothing for what is no longer chosen.
+	style: BTreeMap<String, Option<String>>,
+}
+
+// spec: ACC#defaults
+async fn set_defaults(
+	State(accounts): State<Accounts>,
+	jar: CookieJar,
+	Json(Defaults { style }): Json<Defaults>,
+) -> Result<Json<Shown>, Refused> {
+	const TOO_MUCH: Refused = Refused(StatusCode::BAD_REQUEST, "That's too much to keep.");
+	let long = |s: &String| s.chars().count() > LONGEST_SETTING;
+	if style
+		.iter()
+		.any(|(k, v)| long(k) || v.as_ref().is_some_and(long))
+	{
+		return Err(TOO_MUCH);
+	}
+	let session = Session::from(&jar).ok_or(SIGNED_OUT)?;
+	let (account, ()) = accounts
+		.change(session.account, SIGNED_OUT, |account| {
+			session.kept(account)?;
+			for (setting, value) in &style {
+				match value {
+					Some(value) => account.style.insert(setting.clone(), value.clone()),
+					None => account.style.remove(setting),
+				};
+			}
+			if account.style.len() > MOST_SETTINGS {
+				return Err(TOO_MUCH);
+			}
+			Ok(())
+		})
+		.await?;
 	shown(&session, &account)
 }
 

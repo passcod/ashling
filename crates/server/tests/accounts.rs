@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use ashling_core::AsideKind;
 use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Transcriber};
@@ -384,6 +384,39 @@ async fn passkeys_can_be_named_and_renamed() {
 	}
 	let stranger = Device::new()
 		.ask(&server, "PATCH", &address, json!({ "name": "mine" }))
+		.await;
+	assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+}
+
+// spec: ACC#defaults
+#[tokio::test]
+async fn defaults_are_the_same_on_every_device() {
+	let server = Server::new();
+	let mut device = Device::new();
+	let created = device.create(&server, &server.code().await).await;
+	assert_eq!(created.body["style"], json!({}));
+	for (style, kept) in [
+		(
+			json!({ "paragraphs": "indent", "new": "x" }),
+			json!({ "paragraphs": "indent", "new": "x" }),
+		),
+		(json!({ "new": null }), json!({ "paragraphs": "indent" })),
+	] {
+		let body = json!({ "style": style });
+		let changed = device.ask(&server, "PATCH", "/api/account", body).await;
+		assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+		assert_eq!(changed.body["style"], kept);
+		assert_eq!(device.sign_in(&server).await.body["style"], kept);
+	}
+	let many: BTreeMap<String, &str> = (0..51).map(|i| (i.to_string(), "x")).collect();
+	for style in [json!({ "x": "ā".repeat(51) }), json!(many)] {
+		let body = json!({ "style": style });
+		let refused = device.ask(&server, "PATCH", "/api/account", body).await;
+		assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+	}
+	let body = json!({ "style": {} });
+	let stranger = Device::new()
+		.ask(&server, "PATCH", "/api/account", body)
 		.await;
 	assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
 }
