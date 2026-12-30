@@ -10,17 +10,18 @@ import type {
 } from "./pkg/ashling_wasm.js";
 import { createEditor, type Change, type Editor } from "./editor.js";
 import { FormatBar } from "./FormatBar.js";
-import type { Chosen } from "./format.js";
+import { STYLE, TEXT, lookOf, type Chosen } from "./format.js";
 import { shownAs } from "./Documents.js";
 import { hidingIn, keepHiding } from "./hiding.js";
 import { createDictation } from "./dictation.js";
-import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.js";
+import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, FORMS, download, fileName } from "./files.js";
+import { NamedStyles } from "./NamedStyles.js";
 import { NARROW } from "./narrow.js";
 import type { Library, Synced } from "./library.js";
 import { RecordingBar, RecordingsSection } from "./RecordingsPanel.js";
 import type { Session } from "./session.js";
 import { StyleSettings } from "./StyleSettings.js";
-import { defaults, look as lookOf, watchDefaults } from "./style.js";
+import { defaults, look as styleClasses, watchDefaults } from "./style.js";
 import type { Sync } from "./sync.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
@@ -35,6 +36,8 @@ const REFUSALS: Record<string, string> = {
   nothingUnapplied: "No layer is unapplied.",
   nothingToUndo: "Nothing to undo in the active layer.",
   nothingToRedo: "Nothing to redo in the active layer.",
+  nameTaken: "Another style has that name.",
+  noSuchStyle: "That style was removed.",
   elsewhere: "This document is being written somewhere else.",
   partlyComputable: "Export isn't available while part of the text can't be computed.",
 };
@@ -83,6 +86,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
   const [locked, setLocked] = createSignal(() => props.session.locked);
   const [taking, setTaking] = createSignal(false);
   const [chosen, setChosen] = createSignal<Chosen>({});
+  const [form, setForm] = createSignal(FORMS[0]!.extension);
   const [byDefault, setByDefault] = createSignal(defaults());
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
@@ -213,7 +217,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
             props.session.run((core) => {
               const { from, to, text } = c;
               if (pasted) {
-                return core.paste(from, to, text, pasted.classified, pasted.styled, now, side);
+                const { classified, styled, styles } = pasted;
+                return core.paste(from, to, text, classified, styled, styles, now, side);
               }
               const formats = text ? Object.entries(wanted) : [];
               if (formats.length === 0) return core.change(from, to, text, now, side);
@@ -309,8 +314,31 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
 
   const heading = (value: string) =>
     act((core) =>
-      core.format({ ...selection(), paragraph: true, property: "heading", value }, Date.now()),
+      core.format([{ ...selection(), paragraph: true, property: "heading", value }], Date.now()),
     );
+
+  // spec: FMT#named-styles
+  const nameStyle = () => {
+    const given = prompt("Name the style by what it's for, such as “Ship's voice”.")?.trim();
+    if (!given) return;
+    const { from, to } = selection();
+    const selected = lookOf(view(), { from, to }, chosen());
+    const refusal = props.session.run((core) => core.nameStyle(undefined, given, selected));
+    if (refusal) {
+      setMessage(REFUSALS[refusal] ?? refusal);
+      return;
+    }
+    setMessage(undefined);
+    refresh();
+    const style = String(view().styles.find((n) => n.name === given)!.style);
+    if (from !== to) {
+      // Its look is the style's from now on, or changing the style wouldn't change it here.
+      const styled = [...Object.keys(TEXT).map((property) => [property, ""]), [STYLE, style]].map(
+        ([property, value]) => ({ from, to, paragraph: false, property: property!, value: value! }),
+      );
+      act((core) => core.format(styled, Date.now()));
+    } else if (!narrow()) editor?.focus();
+  };
 
   const ownStyle = createMemo(() =>
     Object.fromEntries(view().style.map((s) => [s.setting, s.value])),
@@ -321,12 +349,15 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
 
   // spec: DOC#export
   const exportText = (without: LayerId[]) => {
-    const text = props.session.export(without);
+    const { extension, type } = FORMS.find((f) => f.extension === form())!;
+    const style = Object.entries({ ...byDefault(), ...ownStyle() });
+    const settings = style.map(([setting, value]) => ({ setting, value }));
+    const text = props.session.export(extension, settings, without);
     if (text === undefined) {
       setMessage(REFUSALS.partlyComputable);
       return;
     }
-    download(name("txt"), "text/plain", text);
+    download(name(extension), type, text);
   };
 
   // spec: DOC#document-files
@@ -449,6 +480,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           editor?.focus();
         }}
         heading={heading}
+        nameStyle={nameStyle}
         sceneBreak={() => {
           editor?.sceneBreak();
           editor?.focus();
@@ -456,7 +488,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
       />
       <main class={["workspace", { "panel-open": panelOpen() }]} ref={(el) => (workspace = el)}>
         <div
-          class={["editor", ...lookOf(view().style, byDefault())]}
+          class={["editor", ...styleClasses(view().style, byDefault())]}
           ref={(el) => (host = el)}
           inert={narrow() && panelOpen()}
         />
@@ -564,6 +596,20 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
             blocked={preview() || locked()}
             signedIn={props.sync.signedIn() !== undefined}
           />
+          <NamedStyles
+            styles={view().styles}
+            disabled={locked()}
+            define={(...style) => act((core) => core.nameStyle(...style))}
+            remove={(named) => {
+              if (
+                !confirm(`Remove the style “${named.name}”? Text that has it will show without it.`)
+              ) {
+                return;
+              }
+              act((core) => core.removeStyle(named.style));
+            }}
+            add={nameStyle}
+          />
           <section>
             <h2>Document</h2>
             <StyleSettings
@@ -573,8 +619,17 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
               set={(setting, value) => act((core) => core.setStyle(setting, value))}
             />
             <div class="files">
+              <select
+                aria-label="Export as"
+                value={form()}
+                onChange={(e) => setForm(e.currentTarget.value)}
+              >
+                <For each={FORMS}>
+                  {({ extension, name: called }) => <option value={extension}>{called}</option>}
+                </For>
+              </select>
               <button disabled={view().hidden.length > 0} onClick={() => exportText([])}>
-                Export text
+                Export
               </button>
               <Show when={covering().length > 0}>
                 <button disabled={view().hidden.length > 0} onClick={() => exportText(covering())}>

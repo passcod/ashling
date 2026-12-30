@@ -16,11 +16,14 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { defaultKeymap, insertNewline } from "@codemirror/commands";
+import { fromHtml } from "./rich.js";
 import { CLIPPING, type Clipping, LINE, pack, unpack } from "./clipboard.js";
 import {
   SCENE_BREAK,
-  classOf,
+  classesOf,
   describeStyled,
+  ordinary,
+  paragraphClass,
   sceneBreakAt,
   toHtml,
   valueOf,
@@ -63,7 +66,7 @@ export interface Host {
     chosen: Chosen,
   ): void;
   /** Formats a range of the text, or the paragraphs it touches. */
-  format(styled: Styled): void;
+  format(styled: Styled[]): void;
   /** Says what formatting is chosen for what is typed next. */
   choosing(chosen: Chosen): void;
   /** Says that a change was refused, as it would alter hidden text. */
@@ -296,10 +299,12 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     // spec: DOC#text
     const headings = new Map<number, string>();
     for (const s of view.styled) {
-      const shown = classOf(s);
-      if (!shown) continue;
-      if (s.paragraph) headings.set(s.from, shown);
-      else ranges.push(Decoration.mark({ class: shown }).range(s.from, s.to));
+      const shown = s.paragraph && paragraphClass(s);
+      if (shown) headings.set(s.from, shown);
+    }
+    for (const { from, to, look } of view.dressed) {
+      const shown = classesOf(look);
+      if (shown) ranges.push(Decoration.mark({ class: shown }).range(from, to));
     }
     const heads = new Map<number, string>();
     for (const { layer, styled } of view.styledBy) {
@@ -420,8 +425,10 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     const styled = host.styled(from, to);
     event.clipboardData.clearData();
     event.clipboardData.setData("text/plain", toPlain(text));
-    event.clipboardData.setData("text/html", toHtml(text, styled));
-    event.clipboardData.setData(CLIPPING, pack(host.document, { text, classified, styled }));
+    event.clipboardData.setData("text/html", toHtml(current, from, to));
+    const { styles } = current;
+    const clipping = { text, classified, styled, styles };
+    event.clipboardData.setData(CLIPPING, pack(host.document, clipping));
     event.preventDefault();
     return true;
   };
@@ -441,7 +448,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     const plain = event.clipboardData?.getData("text/plain") ?? "";
     // A single line may be one the editor component copied whole, which it puts back as one.
     const some = /[\r\n]./.test(plain) ? { text: fromPlain(plain) } : undefined;
-    const put = (packed && unpack(host.document, packed)) || some;
+    const html = event.clipboardData?.getData("text/html");
+    const put = (packed && unpack(host.document, packed)) || (html && fromHtml(html)) || some;
     if (!put) return false;
     event.preventDefault();
     cm.dispatch(cm.state.replaceSelection(lined(put.text)), {
@@ -459,15 +467,17 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
 
   const format = (property: string, value: string) => {
     if (cm.state.readOnly) return;
+    if (!current) return;
     const { from, to, empty } = cm.state.selection.main;
-    if (empty) choose({ ...chosen, [property]: value });
-    else host.format({ from, to, paragraph: false, property, value });
+    const wanted = value || ordinary(current, { from, to }, chosen, property);
+    if (empty) choose({ ...chosen, [property]: wanted });
+    else host.format([{ from, to, paragraph: false, property, value: wanted }]);
   };
 
   const toggle = (property: string, value: string) => () => {
     if (!current) return true;
     const { main } = cm.state.selection;
-    const now = chosen[property] ?? valueOf(current.text, current.styled, main, property);
+    const now = valueOf(current, main, chosen, property);
     format(property, now === value ? "" : value);
     return true;
   };
@@ -475,7 +485,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   const heading = (value: string) => () => {
     if (cm.state.readOnly) return true;
     const { from, to } = cm.state.selection.main;
-    host.format({ from, to, paragraph: true, property: "heading", value });
+    host.format([{ from, to, paragraph: true, property: "heading", value }]);
     return true;
   };
 
@@ -553,7 +563,7 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
               };
               for (const m of marks) say(m.layer, host.describe(m));
               for (const { layer, styled } of formats) {
-                say(layer, `${host.label(layer)}: ${describeStyled(styled)}`);
+                say(layer, `${host.label(layer)}: ${describeStyled(styled, current!.styles)}`);
               }
               return { dom };
             },
@@ -612,8 +622,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           changes.push({ from, to, text: put?.text ?? inserted.toString() });
         });
         const side = at && changes.some((c) => c.from === at.pos) ? at.side : undefined;
-        const { classified, styled } = put ?? {};
-        const pasted = classified && styled && { classified, styled };
+        const { classified, styled, styles } = put ?? {};
+        const pasted = classified && styled && styles && { classified, styled, styles };
         const wanted = chosen;
         if (Object.keys(wanted).length > 0) choose({});
         // Applied here at once, then reconciled with the core's projection.

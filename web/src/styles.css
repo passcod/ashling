@@ -108,6 +108,7 @@ select {
 
 .files {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
 }
 
@@ -533,12 +534,42 @@ button:disabled .light {
 }
 
 .format-bar button {
-  min-width: 2em;
   white-space: nowrap;
 }
 
-.format-bar button[aria-pressed="true"] {
+button.look {
+  min-width: 2em;
+}
+
+button.look[aria-pressed="true"] {
   background: color-mix(in oklch, var(--fg) 18%, var(--panel));
+}
+
+.named-styles ul {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+}
+
+.named-styles li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.named-styles .title {
+  width: 100%;
+  margin-left: calc(-0.4em - 1px);
+  font-weight: normal;
+}
+
+.named-styles .title.weight-bold {
+  font-weight: bold;
+}
+
+.look-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
 }
 
 .style-settings {

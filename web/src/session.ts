@@ -3,6 +3,7 @@ import {
   Editor,
   type LayerId,
   type Op,
+  type Setting,
   type Span,
   type Styled,
   type View,
@@ -458,12 +459,21 @@ export class Session {
     return layers.length > 0 ? this.editor.covered(layers) : [];
   }
 
-  /** The text, without what the given classification layers cover. */
-  export(without: LayerId[]): string | undefined {
+  /**
+   * The contents of a file with the text, without what the given classification layers cover, in
+   * the form files with this extension have.
+   */
+  export(
+    extension: string,
+    style: Setting[],
+    without: LayerId[],
+  ): Uint8Array<ArrayBuffer> | undefined {
     try {
-      return this.editor.exportWithout(without);
-    } catch {
-      return undefined;
+      const contents = this.editor.exportAs(extension, this.entry.title, style, without);
+      return contents as Uint8Array<ArrayBuffer>;
+    } catch (error) {
+      if (error === "partlyComputable") return undefined;
+      throw error;
     }
   }
 

@@ -1,19 +1,10 @@
 import { For } from "solid-js";
-import { headingOf, valueOf, type Chosen } from "./format.js";
+import { STYLE, headingOf, valueOf, type Chosen } from "./format.js";
+import { FontSelect, LookButtons, stay } from "./LookControls.js";
 import type { View } from "./pkg/ashling_wasm.js";
 
-const BUTTONS = [
-  { property: "weight", value: "bold", label: "B", name: "Bold" },
-  { property: "slant", value: "italic", label: "I", name: "Italic" },
-  { property: "underline", value: "single", label: "U", name: "Underline" },
-  { property: "strike", value: "single", label: "S", name: "Strikethrough" },
-  { property: "caps", value: "small", label: "Aa", name: "Small capitals" },
-];
-
-/** Keeps the cursor in the text, and with it the keyboard on a phone. */
-function stay(event: Event): void {
-  event.preventDefault();
-}
+/** Stands for a style that isn't named yet. */
+const NEW = "new";
 
 // spec: FMT#formatting-of-text
 export function FormatBar(props: {
@@ -25,56 +16,42 @@ export function FormatBar(props: {
   format: (property: string, value: string) => void;
   heading: (value: string) => void;
   sceneBreak: () => void;
+  /** Makes a style of how the selection looks. */
+  nameStyle: () => void;
 }) {
-  const value = (property: string) =>
-    props.chosen[property] ??
-    valueOf(props.view.text, props.view.styled, props.selection, property);
+  const value = (property: string) => valueOf(props.view, props.selection, props.chosen, property);
 
   return (
     <div class="format-bar" role="toolbar" aria-label="Formatting">
       <select
         aria-label="Kind of paragraph"
         disabled={props.disabled}
-        value={headingOf(props.view.text, props.view.styled, props.selection)}
+        value={headingOf(props.view, props.selection)}
         onChange={(e) => props.heading(e.currentTarget.value)}
       >
         <option value="">Text</option>
         <option value="1">Chapter</option>
         <option value="2">Section</option>
       </select>
-      <For each={BUTTONS}>
-        {(button) => (
-          <button
-            class={`${button.property}-${button.value}`}
-            aria-label={button.name}
-            title={button.name}
-            aria-pressed={value(button.property) === button.value ? "true" : "false"}
-            disabled={props.disabled}
-            onPointerDown={stay}
-            onMouseDown={stay}
-            onClick={() =>
-              props.format(
-                button.property,
-                value(button.property) === button.value ? "" : button.value,
-              )
-            }
-          >
-            {button.label}
-          </button>
-        )}
-      </For>
       <select
-        aria-label="Font"
+        aria-label="Style"
         disabled={props.disabled}
-        value={value("font")}
-        onChange={(e) => props.format("font", e.currentTarget.value)}
+        value={value(STYLE)}
+        onChange={(e) => {
+          const select = e.currentTarget;
+          if (select.value !== NEW) return props.format(STYLE, select.value);
+          select.value = value(STYLE);
+          props.nameStyle();
+        }}
       >
-        <option value="">Usual font</option>
-        <option value="serif">Serif</option>
-        <option value="sans">Sans serif</option>
-        <option value="mono">Monospace</option>
-        <option value="hand">Handwritten</option>
+        <option value="">No style</option>
+        <For each={props.view.styles} keyed={(n) => n.style}>
+          {(named) => <option value={String(named().style)}>{named().name}</option>}
+        </For>
+        <option value={NEW}>New style…</option>
       </select>
+      <LookButtons value={value} disabled={props.disabled} set={props.format} />
+      <FontSelect value={value("font")} disabled={props.disabled} set={props.format} />
       <button
         disabled={props.disabled}
         onPointerDown={stay}

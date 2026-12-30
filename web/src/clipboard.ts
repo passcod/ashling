@@ -1,4 +1,4 @@
-import type { Classified, Styled } from "./pkg/ashling_wasm.js";
+import type { Classified, NamedStyle, Setting, Styled } from "./pkg/ashling_wasm.js";
 
 /** The type of what goes on the clipboard beside the plain text, for only the editor to read. */
 export const CLIPPING = "application/x-ashling";
@@ -11,6 +11,8 @@ export interface Clipping {
   /** What of it is classified, with offsets in it. */
   classified: Classified[];
   styled: Styled[];
+  /** The named styles it could be formatted with. */
+  styles: NamedStyle[];
 }
 
 export function pack(document: string, clipping: Clipping): string {
@@ -20,7 +22,7 @@ export function pack(document: string, clipping: Clipping): string {
 /** Reads what was copied, to put in a document. Returns nothing for what isn't a clipping. */
 export function unpack(document: string, packed: string): Clipping | undefined {
   // Any page can put something there.
-  let found: { document?: unknown; text?: unknown; classified?: unknown; styled?: unknown } | null;
+  let found: ({ document?: unknown } & { [part in keyof Clipping]?: unknown }) | null;
   try {
     found = JSON.parse(packed);
   } catch {
@@ -50,5 +52,19 @@ export function unpack(document: string, packed: string): Clipping | undefined {
     if (from! < 0 || to! < from!) return undefined;
     styled.push({ from: from!, to: to!, paragraph: paragraph === true, property, value });
   }
-  return { text: found.text, classified, styled };
+  const styles: NamedStyle[] = [];
+  for (const one of (Array.isArray(found.styles)
+    ? found.styles
+    : []) as (Partial<NamedStyle> | null)[]) {
+    const { style, name, look } = one ?? {};
+    if (!Number.isSafeInteger(style) || style! < 0) return undefined;
+    if (typeof name !== "string" || !name.trim() || !Array.isArray(look)) return undefined;
+    const settings = (look as (Partial<Setting> | null)[]).flatMap((s) =>
+      typeof s?.setting === "string" && typeof s.value === "string"
+        ? [{ setting: s.setting, value: s.value }]
+        : [],
+    );
+    styles.push({ style: style!, name, look: settings });
+  }
+  return { text: found.text, classified, styled, styles };
 }

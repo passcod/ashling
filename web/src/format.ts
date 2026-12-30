@@ -1,5 +1,5 @@
 import { LINE } from "./clipboard.js";
-import type { Styled } from "./pkg/ashling_wasm.js";
+import type { NamedStyle, Setting, Styled, View } from "./pkg/ashling_wasm.js";
 
 /** What a value looks like and is called, or is called without it. */
 interface Known {
@@ -33,24 +33,49 @@ export const PARAGRAPHS: Record<string, Record<string, Known>> = {
   },
 };
 
-function known({ paragraph, property, value }: Styled): Known | undefined {
-  const properties = paragraph ? PARAGRAPHS : TEXT;
+/** The property that gives text a named style, by its number. */
+export const STYLE = "style";
+/** The value for ordinary text, whatever a named style says. */
+const NONE = "none";
+
+function known(
+  kinds: Record<string, Record<string, Known>>,
+  { setting, value }: Setting,
+): Known | undefined {
   // What is in a document could be named anything, such as what every object has.
-  if (!Object.hasOwn(properties, property)) return undefined;
-  const values = properties[property]!;
+  if (!Object.hasOwn(kinds, setting)) return undefined;
+  const values = kinds[setting]!;
   return Object.hasOwn(values, value) ? values[value] : undefined;
 }
 
-/** The class that shows it, if it's known. */
-export function classOf(styled: Styled): string | undefined {
-  return known(styled) && `${styled.property}-${styled.value}`;
+/** The classes that show a look, but for what isn't known of it. */
+export function classesOf(look: Setting[]): string {
+  return look
+    .filter((s) => known(TEXT, s))
+    .map((s) => `${s.setting}-${s.value}`)
+    .join(" ");
+}
+
+/** The class that shows a paragraph's formatting, if it's known. */
+export function paragraphClass({ property, value }: Styled): string | undefined {
+  return known(PARAGRAPHS, { setting: property, value }) && `${property}-${value}`;
 }
 
 /** What a layer makes of it. */
-export function describeStyled(styled: Styled): string {
-  if (styled.value) return known(styled)?.name ?? `${styled.property}: ${styled.value}`;
-  const values = Object.values((styled.paragraph ? PARAGRAPHS : TEXT)[styled.property] ?? {});
-  return `not ${values.length === 1 ? values[0]!.name : `any ${styled.property}`}`;
+export function describeStyled(
+  { paragraph, property, value }: Styled,
+  styles: NamedStyle[],
+): string {
+  if (property === STYLE) {
+    const named = styles.find((n) => String(n.style) === value);
+    return named ? `in the style “${named.name}”` : "in no style";
+  }
+  const kinds = paragraph ? PARAGRAPHS : TEXT;
+  if (value && value !== NONE) {
+    return known(kinds, { setting: property, value })?.name ?? `${property}: ${value}`;
+  }
+  const values = Object.hasOwn(kinds, property) ? Object.values(kinds[property]!) : [];
+  return `not ${values.length === 1 ? values[0]!.name : `any ${property}`}`;
 }
 
 export const SCENE_BREAK = "\u2042";
@@ -63,40 +88,79 @@ function startOf(text: string, at: number): number {
   return text.lastIndexOf("\n", at - 1) + 1;
 }
 
-/** What a property is for a whole selection, or for what would be typed there. */
+interface Selection {
+  from: number;
+  to: number;
+}
+
+/** The characters a selection is of, or that what is typed at a cursor is formatted like. */
+function characters(text: string, { from, to }: Selection): Selection {
+  if (from !== to) return { from, to };
+  // spec: FMT#text-put-in
+  const starts = from === 0 || text[from - 1] === "\n";
+  const after = from < text.length && text[from] !== "\n";
+  const at = starts && after ? from : from - 1;
+  return { from: at, to: at + 1 };
+}
+
+function valueIn(look: Setting[] | undefined, property: string): string {
+  return look?.find((s) => s.setting === property)?.value ?? "";
+}
+
+function numbered(view: View, style: string | undefined): NamedStyle | undefined {
+  return view.styles.find((n) => String(n.style) === style);
+}
+
+/** What a property is for all of a selection or for what is typed next, whatever makes it so. */
 export function valueOf(
-  text: string,
-  styled: Styled[],
-  { from, to }: { from: number; to: number },
+  view: View,
+  selection: Selection,
+  chosen: Chosen,
   property: string,
 ): string {
-  let start = from;
-  let end = to;
-  // spec: FMT#text-put-in
-  if (from === to) {
-    const starts = from === 0 || text[from - 1] === "\n";
-    const after = from < text.length && text[from] !== "\n";
-    start = starts && after ? from : from - 1;
-    end = start + 1;
-  }
-  let at = start;
+  const choice = chosen[property];
+  if (choice !== undefined) return choice === NONE ? "" : choice;
+  const { from, to } = characters(view.text, selection);
+  let at = from;
   let value: string | undefined;
-  for (const s of styled) {
-    if (s.paragraph || s.property !== property || s.to <= at || s.from >= end) continue;
-    if (s.from > at || (value !== undefined && value !== s.value)) return "";
-    value = s.value;
-    at = s.to;
-    if (at >= end) return value;
+  for (const d of view.dressed) {
+    if (d.to <= at) continue;
+    if (d.from > at) break;
+    const here = property === STYLE ? String(d.style ?? "") : valueIn(d.look, property);
+    if (value !== undefined && value !== here) return "";
+    value = here;
+    at = d.to;
+    if (at >= to) break;
   }
-  return "";
+  const all = at >= to ? (value ?? "") : "";
+  return all || valueIn(numbered(view, chosen[STYLE])?.look, property);
+}
+
+// spec: FMT#named-styles
+/** What to make a property for ordinary text, given what named styles make of it there. */
+export function ordinary(
+  view: View,
+  selection: Selection,
+  chosen: Chosen,
+  property: string,
+): string {
+  if (property === STYLE) return "";
+  const { from, to } = characters(view.text, selection);
+  const there = view.dressed.filter((d) => d.from < to && d.to > from).map((d) => d.style);
+  const styles = chosen[STYLE] === undefined ? there : [numbered(view, chosen[STYLE])?.style];
+  const says = view.styles.some((n) => styles.includes(n.style) && valueIn(n.look, property));
+  return says ? NONE : "";
+}
+
+/** How all of a selection looks. */
+export function lookOf(view: View, selection: Selection, chosen: Chosen): Setting[] {
+  return Object.keys(TEXT)
+    .map((setting) => ({ setting, value: valueOf(view, selection, chosen, setting) }))
+    .filter((s) => s.value);
 }
 
 /** What kind of heading every paragraph of a selection is. */
-export function headingOf(
-  text: string,
-  styled: Styled[],
-  { from, to }: { from: number; to: number },
-): string {
+export function headingOf({ text, styled }: View, { from, to }: Selection): string {
   const headings = new Map(
     styled.filter((s) => s.paragraph && s.property === "heading").map((s) => [s.from, s.value]),
   );
@@ -125,32 +189,33 @@ function escaped(text: string): string {
 }
 
 // spec: EDT#copying-and-pasting
-/** Text for programs that know of paragraphs and formatting. */
-export function toHtml(text: string, styled: Styled[]): string {
-  const parts = styled.filter((s) => !s.paragraph && known(s));
-  let start = 0;
+/** Part of the text for programs that know of paragraphs and formatting. */
+export function toHtml({ text, styled, dressed }: View, from: number, to: number): string {
+  let start = from;
   let html = "";
-  for (const paragraph of text.split("\n")) {
+  let next = 0;
+  for (const paragraph of text.slice(from, to).split("\n")) {
     const end = start + paragraph.length;
-    const cuts = new Set([start, end]);
-    for (const { from, to } of parts) {
-      for (const at of [from, to]) if (at > start && at < end) cuts.add(at);
-    }
-    const places = [...cuts].toSorted((a, b) => a - b);
     let inner = "";
-    for (let i = 0; i + 1 < places.length; i += 1) {
-      const [from, to] = [places[i]!, places[i + 1]!];
-      let piece = escaped(text.slice(from, to));
-      for (const part of parts.filter((s) => s.from <= from && s.to >= to)) {
-        const { element, css } = known(part)!;
-        piece = element
-          ? `<${element}>${piece}</${element}>`
-          : `<span style="${css}">${piece}</span>`;
+    let at = start;
+    while (at < end) {
+      while (next < dressed.length && dressed[next]!.to <= at) next += 1;
+      const here = dressed[next];
+      const looks = here !== undefined && here.from <= at ? here : undefined;
+      const until = Math.min(end, (looks ? looks.to : here?.from) ?? end);
+      let piece = escaped(text.slice(at, until));
+      for (const setting of looks?.look ?? []) {
+        const { element, css } = known(TEXT, setting) ?? {};
+        if (element) piece = `<${element}>${piece}</${element}>`;
+        else if (css) piece = `<span style="${css}">${piece}</span>`;
       }
       inner += piece;
+      at = until;
     }
-    const heading = styled.find((s) => s.paragraph && s.from === start && known(s)?.element);
-    const tag = (heading && known(heading)!.element) ?? "p";
+    const heading = styled.find((s) => s.paragraph && s.from === start && paragraphClass(s));
+    const tag = heading
+      ? known(PARAGRAPHS, { setting: heading.property, value: heading.value })!.element!
+      : "p";
     html += `<${tag}>${inner || "<br>"}</${tag}>`;
     start = end + 1;
   }
