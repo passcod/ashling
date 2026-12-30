@@ -4,6 +4,7 @@ use crate::{
 	atoms::AtomId,
 	document::{Area, Ctx, Document, Refusal},
 	layer::{Content, Kind, LayerId, RevertRecord},
+	prose::{LINE, PARAGRAPH, breaks, to_plain},
 };
 
 /// What the editor shows: the projection of the active branch with its layers' states.
@@ -264,7 +265,7 @@ impl Document {
 	pub fn export(&self) -> Result<String, Refusal> {
 		let view = self.view();
 		if view.hidden.is_empty() {
-			Ok(view.text)
+			Ok(to_plain(&view.text))
 		} else {
 			Err(Refusal::PartlyComputable)
 		}
@@ -273,7 +274,11 @@ impl Document {
 	/// The same without the text that classification layers cover.
 	// spec: DOC#export
 	pub fn export_without(&self, layers: &[LayerId]) -> Result<String, Refusal> {
-		let chars: Vec<char> = self.export()?.chars().collect();
+		let view = self.view();
+		if !view.hidden.is_empty() {
+			return Err(Refusal::PartlyComputable);
+		}
+		let chars: Vec<char> = view.text.chars().collect();
 		let mut kept = String::new();
 		let mut next = 0;
 		for span in self.covered(layers) {
@@ -281,7 +286,7 @@ impl Document {
 			next = span.to;
 		}
 		kept.extend(&chars[next..]);
-		Ok(kept)
+		Ok(to_plain(&kept))
 	}
 
 	/// What to hide of the text to hide what classification layers cover, in order and apart:
@@ -318,7 +323,7 @@ impl Document {
 			}
 		}
 
-		let blank = |i: usize| chars[i].is_whitespace() && chars[i] != '\n';
+		let blank = |i: usize| chars[i].is_whitespace() && !breaks(chars[i]);
 		let mut spans: Vec<Span> = Vec::new();
 		let mut i = 0;
 		while i < chars.len() {
@@ -349,16 +354,20 @@ impl Document {
 					to += 1;
 				}
 			}
-			if to == chars.len() || chars[to] == '\n' {
+			if to == chars.len() || breaks(chars[to]) {
 				while from > floor && blank(from - 1) {
 					from -= 1;
 				}
 			}
-			if from == floor || chars[from - 1] == '\n' {
-				while to < chars.len() && chars[to] == '\n' {
+			// A line that is all hidden goes with the break before it if what ends it is the
+			// paragraph, which stays.
+			if from > floor && chars[from - 1] == LINE && chars.get(to) == Some(&PARAGRAPH) {
+				from -= 1;
+			} else if from == floor || breaks(chars[from - 1]) {
+				while to < chars.len() && breaks(chars[to]) {
 					to += 1;
 				}
-				while to == chars.len() && from > floor && chars[from - 1] == '\n' {
+				while to == chars.len() && from > floor && breaks(chars[from - 1]) {
 					from -= 1;
 				}
 			}
@@ -464,6 +473,10 @@ mod tests {
 			("One.\n\n[Two.]\n\nThree.", "One.\n\nThree."),
 			("One.\n\n[Two.]", "One."),
 			("One. [Two.]\nThree.", "One.\nThree."),
+			("One.\u{2028}[Two.]\u{2028}Three.", "One.\u{2028}Three."),
+			("One.\u{2028}[Two.]\nThree.", "One.\nThree."),
+			("One.\n[Two.]\u{2028}Three.", "One.\nThree."),
+			("One.\u{2028}[Two.]", "One."),
 			("One[, two], three", "One, three"),
 			("[One.]", ""),
 			("É [né] 𝄞.", "É 𝄞."),
@@ -488,12 +501,12 @@ mod tests {
 					}
 				}
 				assert_eq!(
-					doc.export_without(&[layer]).as_deref(),
-					Ok(left),
+					doc.export_without(&[layer]),
+					Ok(to_plain(left)),
 					"{written}"
 				);
-				assert_eq!(doc.export_without(&[]).as_deref(), Ok(&*text));
-				assert_eq!(doc.export().as_deref(), Ok(&*text));
+				assert_eq!(doc.export_without(&[]), Ok(to_plain(&text)));
+				assert_eq!(doc.export(), Ok(to_plain(&text)));
 			}
 		}
 	}
