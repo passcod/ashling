@@ -545,6 +545,13 @@ button:disabled .light {
   white-space: nowrap;
 }
 
+.format-bar .unclassify {
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-color: var(--c);
+}
+
 button.look {
   min-width: 2em;
 }
@@ -771,6 +778,11 @@ button.look[aria-pressed="true"] {
 
   .format-bar {
     padding: 0.3rem 0.6rem;
+  }
+
+  /* Off the end of the bar, it wouldn't be seen to have appeared. */
+  .format-bar .unclassify {
+    order: -1;
   }
 
   .preview-banner {

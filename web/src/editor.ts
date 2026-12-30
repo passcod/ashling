@@ -57,12 +57,12 @@ export interface Host {
   styled(from: number, to: number): Styled[];
   /**
    * Sends typed changes, in the order to apply them, to the core. For pasted text there is only
-   * one, with what is classified and formatted of it.
+   * one, with what is classified and formatted of it if that is known.
    */
   changes(
     changes: Change[],
     side: Side | undefined,
-    pasted: Omit<Clipping, "text"> | undefined,
+    pasted: Omit<Clipping, "text"> | "plain" | undefined,
     chosen: Chosen,
   ): void;
   /** Formats a range of the text, or the paragraphs it touches. */
@@ -623,7 +623,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         });
         const side = at && changes.some((c) => c.from === at.pos) ? at.side : undefined;
         const { classified, styled, styles } = put ?? {};
-        const pasted = classified && styled && styles && { classified, styled, styles };
+        const known = classified && styled && styles && { classified, styled, styles };
+        const pasted = known ?? (tr.isUserEvent("input.paste") ? "plain" : undefined);
         const wanted = chosen;
         if (Object.keys(wanted).length > 0) choose({});
         // Applied here at once, then reconciled with the core's projection.

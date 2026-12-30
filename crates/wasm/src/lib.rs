@@ -231,14 +231,19 @@ impl Editor {
 			.collect()
 	}
 
-	/// The same, with formatting chosen for what it puts in.
+	/// The same, with formatting chosen for what it puts in, which may be pasted from elsewhere.
 	#[wasm_bindgen(js_name = changeStyled)]
+	#[expect(
+		clippy::too_many_arguments,
+		reason = "structures of lists don't cross the boundary as well"
+	)]
 	pub fn change_styled(
 		&mut self,
 		from: usize,
 		to: usize,
 		text: &str,
 		styled: Vec<Ts<Styled>>,
+		pasted: bool,
 		now: f64,
 		side: Option<Ts<Side>>,
 	) -> Result<Ops, JsValue> {
@@ -250,9 +255,26 @@ impl Editor {
 			..s
 		});
 		let styled = styled.collect();
+		let now = now as u64;
+		ops(if pasted {
+			self.doc.paste_plain(from, to, text, styled, now, side)
+		} else {
+			self.doc.type_styled(from, to, text, styled, now, side)
+		})
+	}
+
+	/// Takes a range of the last view out of a classification layer, or the area at an offset.
+	pub fn unclassify(
+		&mut self,
+		from: usize,
+		to: usize,
+		layer: Ts<LayerId>,
+		now: f64,
+	) -> Result<Ops, JsValue> {
+		let (from, to) = (self.chars(from), self.chars(to));
 		ops(self
 			.doc
-			.type_styled(from, to, text, styled, now as u64, side))
+			.unclassify_area(from, to, from_js(&layer)?, now as u64))
 	}
 
 	/// Formats ranges of the last view, or every paragraph they touch, in one edit.

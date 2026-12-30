@@ -1,7 +1,8 @@
 import { For } from "solid-js";
+import { colour } from "./colour.js";
 import { STYLE, headingOf, valueOf, type Chosen } from "./format.js";
 import { FontSelect, LookButtons, stay } from "./LookControls.js";
-import type { View } from "./pkg/ashling_wasm.js";
+import type { LayerId, LayerView, View } from "./pkg/ashling_wasm.js";
 
 /** Stands for a style that isn't named yet. */
 const NEW = "new";
@@ -18,6 +19,9 @@ export function FormatBar(props: {
   sceneBreak: () => void;
   /** Makes a style of how the selection looks. */
   nameStyle: () => void;
+  /** The classification layers it can be taken out of. */
+  classifying: LayerView[];
+  unclassify: (layer: LayerId) => void;
 }) {
   const value = (property: string) => valueOf(props.view, props.selection, props.chosen, property);
 
@@ -60,6 +64,20 @@ export function FormatBar(props: {
       >
         Scene break
       </button>
+      <For each={props.classifying} keyed={(l) => l.id}>
+        {(layer) => (
+          <button
+            class="unclassify"
+            style={{ "--c": colour(layer().id) }}
+            disabled={props.disabled}
+            onPointerDown={stay}
+            onMouseDown={stay}
+            onClick={() => props.unclassify(layer().id)}
+          >
+            Unclassify {layer().label}
+          </button>
+        )}
+      </For>
     </div>
   );
 }

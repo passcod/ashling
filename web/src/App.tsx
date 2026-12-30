@@ -15,6 +15,7 @@ import { shownAs } from "./Documents.js";
 import { hidingIn, keepHiding } from "./hiding.js";
 import { createDictation } from "./dictation.js";
 import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, FORMS, download, fileName } from "./files.js";
+import { colour } from "./colour.js";
 import { NamedStyles } from "./NamedStyles.js";
 import { NARROW } from "./narrow.js";
 import type { Library, Synced } from "./library.js";
@@ -41,12 +42,6 @@ const REFUSALS: Record<string, string> = {
   elsewhere: "This document is being written somewhere else.",
   partlyComputable: "Export isn't available while part of the text can't be computed.",
 };
-
-// spec: LST#markings
-/** A distinct colour per layer: hues spread by the golden angle. */
-export function colour(layer: LayerId): string {
-  return `oklch(0.62 0.17 ${(layer * 137.508) % 360})`;
-}
 
 /** The most characters of an area's text to show outside the document. */
 const EXCERPT = 60;
@@ -216,12 +211,12 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           refusal =
             props.session.run((core) => {
               const { from, to, text } = c;
-              if (pasted) {
+              if (pasted && pasted !== "plain") {
                 const { classified, styled, styles } = pasted;
                 return core.paste(from, to, text, classified, styled, styles, now, side);
               }
               const formats = text ? Object.entries(wanted) : [];
-              if (formats.length === 0) return core.change(from, to, text, now, side);
+              if (formats.length === 0 && !pasted) return core.change(from, to, text, now, side);
               const styled = formats.map(([property, value]) => ({
                 from: 0,
                 to: text.length,
@@ -229,7 +224,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                 property,
                 value,
               }));
-              return core.changeStyled(from, to, text, styled, now, side);
+              return core.changeStyled(from, to, text, styled, pasted !== undefined, now, side);
             }) ?? refusal;
         }
         setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
@@ -311,6 +306,19 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     const { from, to } = selection();
     act((core) => core.declare(from, to, layer, Date.now()));
   };
+
+  // spec: EDT#unclassifying
+  const unclassify = (layer: LayerId, { from, to } = selection()) =>
+    act((core) => core.unclassify(from, to, layer, Date.now()));
+
+  /** The classification layers that what is selected, or the cursor, can be taken out of. */
+  const classifying = createMemo(() => {
+    const { from, to } = selection();
+    const { text, layers } = view();
+    const near = from === to ? [Math.max(from - 1, 0), Math.min(to + 1, text.length)] : [from, to];
+    const here = props.session.classified(near[0]!, near[1]!).map((c) => c.layer);
+    return layers.filter((l) => l.floating && here.includes(l.id));
+  });
 
   const heading = (value: string) =>
     act((core) =>
@@ -481,6 +489,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
         }}
         heading={heading}
         nameStyle={nameStyle}
+        classifying={classifying()}
+        unclassify={unclassify}
         sceneBreak={() => {
           editor?.sceneBreak();
           editor?.focus();
@@ -584,6 +594,16 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                         >
                           Classify selection
                         </button>
+                        <Show when={layer().areas.length > 0}>
+                          <button
+                            disabled={preview() || locked()}
+                            onClick={() =>
+                              unclassify(layer().id, { from: 0, to: view().text.length })
+                            }
+                          >
+                            Unclassify all
+                          </button>
+                        </Show>
                       </Show>
                     </div>
                   </li>
