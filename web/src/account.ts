@@ -1,4 +1,6 @@
 import type { Aside } from "./pkg/ashling_wasm.js";
+import type { Style } from "./style.js";
+
 export interface Passkey {
   id: string;
   /** Empty when the author hasn't given it one. */
@@ -12,6 +14,8 @@ export interface Passkey {
 export interface Account {
   id: string;
   passkeys: Passkey[];
+  /** The author's defaults for the style of documents. */
+  style: Style;
 }
 
 /** What the server says about this browser, or that it can't be reached or has no accounts. */
@@ -109,6 +113,11 @@ export async function signIn(): Promise<Account> {
   const started = (await response.json()) as Started<PublicKeyCredentialRequestOptionsJSON>;
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(started.options.publicKey);
   return answer("session", started, () => navigator.credentials.get({ publicKey }));
+}
+
+// spec: ACC#defaults
+export async function keepDefaults(style: Record<string, string | null>): Promise<Account> {
+  return (await (await ask("PATCH", "account", { style })).json()) as Account;
 }
 
 // spec: ACC#sessions

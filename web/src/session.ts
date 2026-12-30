@@ -4,8 +4,10 @@ import {
   type LayerId,
   type Op,
   type Span,
+  type Styled,
   type View,
 } from "./pkg/ashling_wasm.js";
+import { SCENE_BREAK } from "./format.js";
 import { changes, onlyTab, type Entry, type Library, type Stored, type Synced } from "./library.js";
 
 /** Once this many operations are logged, they're folded into the document's saved state. */
@@ -23,7 +25,10 @@ const FORMAT = "ashling";
 
 // spec: DOC#documents
 function openingOf(text: string): string {
-  const words = text.slice(0, 1000).split(/\s+/).filter(Boolean);
+  const words = text
+    .slice(0, 1000)
+    .split(/\s+/)
+    .filter((word) => word && word !== SCENE_BREAK);
   return words.slice(0, OPENING_WORDS).join(" ").slice(0, OPENING_LENGTH);
 }
 
@@ -441,6 +446,11 @@ export class Session {
   /** What floating layers cover of a range of the text, with offsets in that range. */
   classified(from: number, to: number): Classified[] {
     return this.editor.classified(from, to);
+  }
+
+  /** What a range of the text is formatted as, with offsets in that range. */
+  styled(from: number, to: number): Styled[] {
+    return this.editor.styled(from, to);
   }
 
   /** What to hide of the text to hide what classification layers cover. */

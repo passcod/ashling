@@ -16,7 +16,16 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { defaultKeymap, insertNewline } from "@codemirror/commands";
-import { CLIPPING, type Clipping, LINE, pack, toHtml, unpack } from "./clipboard.js";
+import { CLIPPING, type Clipping, LINE, pack, unpack } from "./clipboard.js";
+import {
+  SCENE_BREAK,
+  classOf,
+  describeStyled,
+  sceneBreakAt,
+  toHtml,
+  valueOf,
+  type Chosen,
+} from "./format.js";
 import {
   type Boundary,
   type Classified,
@@ -24,6 +33,7 @@ import {
   type Mark,
   type Side,
   type Span,
+  type Styled,
   type View,
   fromPlain,
   toPlain,
@@ -40,11 +50,22 @@ export interface Host {
   document: string;
   /** What floating layers cover of a range of the text, with offsets in that range. */
   classified(from: number, to: number): Classified[];
+  /** What a range of the text is formatted as, with offsets in that range. */
+  styled(from: number, to: number): Styled[];
   /**
    * Sends typed changes, in the order to apply them, to the core. For pasted text there is only
-   * one, with what is `classified` of it.
+   * one, with what is classified and formatted of it.
    */
-  changes(changes: Change[], side: Side | undefined, classified?: Classified[]): void;
+  changes(
+    changes: Change[],
+    side: Side | undefined,
+    pasted: Omit<Clipping, "text"> | undefined,
+    chosen: Chosen,
+  ): void;
+  /** Formats a range of the text, or the paragraphs it touches. */
+  format(styled: Styled): void;
+  /** Says what formatting is chosen for what is typed next. */
+  choosing(chosen: Chosen): void;
   /** Says that a change was refused, as it would alter hidden text. */
   covered(): void;
   undo(): void;
@@ -52,6 +73,7 @@ export interface Host {
   selection(from: number, to: number): void;
   colour(layer: LayerId): string;
   describe(mark: Mark): string;
+  label(layer: LayerId): string;
 }
 
 /** A cursor sitting at a floating classification boundary, before or after it in text order. */
@@ -65,6 +87,8 @@ const fromCore = Annotation.define<boolean>();
 const putting = Annotation.define<Partial<Clipping> & Pick<Clipping, "text">>();
 
 const paragraphEnd = Decoration.line({ class: "paragraph-end" });
+const paragraphStart = Decoration.line({ class: "paragraph-start" });
+const sceneBreakLine = Decoration.line({ class: "scene-break-line" });
 
 /** Text as it's shown: each new line is one, whether or not it starts a paragraph. */
 function lined(text: string): string {
@@ -161,6 +185,22 @@ class CoveredWidget extends WidgetType {
   }
 }
 
+// spec: FMT#scene-breaks
+class SceneBreakWidget extends WidgetType {
+  override eq(): boolean {
+    return true;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "scene-break";
+    el.setAttribute("role", "separator");
+    el.setAttribute("aria-label", "Scene break");
+    return el;
+  }
+}
+
+const sceneBreak = Decoration.replace({ widget: new SceneBreakWidget() });
+
 /** Shows where a transcript will go. */
 class PlaceWidget extends WidgetType {
   constructor(readonly heard: string) {
@@ -206,6 +246,11 @@ export interface Editor {
   cursor(): number;
   /** Says that the view to show next has text put in at `at`, and is otherwise the same. */
   inserting(at: number): void;
+  // spec: FMT#formatting-of-text
+  /** Gives the selection a value for a property, or what is typed next if there is none. */
+  format(property: string, value: string): void;
+  /** Puts a scene break at the cursor. */
+  sceneBreak(): void;
   focus(): void;
   destroy(): void;
 }
@@ -231,6 +276,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   /** What was heard that is to go there. */
   const previews = new Map<string, string>();
   let insertion: number | undefined;
+  /** Formatting chosen for what is typed next where the cursor is. */
+  let chosen: Chosen = {};
   /** Whether the author has put the cursor somewhere. */
   let placed = false;
 
@@ -247,9 +294,46 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     if (!view) return Decoration.none;
     const ranges: Range<Decoration>[] = [];
     // spec: DOC#text
-    for (let n = 1; n < state.doc.lines; n += 1) {
-      const { from, to } = state.doc.line(n);
-      if (view.text[to] !== LINE) ranges.push(paragraphEnd.range(from));
+    const headings = new Map<number, string>();
+    for (const s of view.styled) {
+      const shown = classOf(s);
+      if (!shown) continue;
+      if (s.paragraph) headings.set(s.from, shown);
+      else ranges.push(Decoration.mark({ class: shown }).range(s.from, s.to));
+    }
+    const heads = new Map<number, string>();
+    for (const { layer, styled } of view.styledBy) {
+      const attributes = { style: `--c: ${host.colour(layer)}` };
+      if (styled.paragraph) heads.set(styled.from, attributes.style);
+      else {
+        const mark = Decoration.mark({ class: "marked-format", attributes });
+        ranges.push(mark.range(styled.from, styled.to));
+      }
+    }
+    let heading: string | undefined;
+    /** Whether the paragraph before is one that the next needn't be set apart from. */
+    let apart = true;
+    for (let n = 1; n <= state.doc.lines; n += 1) {
+      const { from, to, text } = state.doc.line(n);
+      const starts = from === 0 || view.text[from - 1] !== LINE;
+      const ends = view.text[to] !== LINE;
+      if (starts) heading = headings.get(from);
+      if (heading) ranges.push(Decoration.line({ class: heading }).range(from));
+      const style = starts && heads.get(from);
+      if (style) {
+        ranges.push(
+          Decoration.line({ class: "marked-paragraph", attributes: { style } }).range(from),
+        );
+      }
+      const breaks = starts && ends && text === SCENE_BREAK;
+      if (breaks) {
+        ranges.push(sceneBreakLine.range(from));
+        if (!covered.some((c) => c.from < to && c.to > from)) {
+          ranges.push(sceneBreak.range(from, to));
+        }
+      } else if (starts && !heading && !apart) ranges.push(paragraphStart.range(from));
+      if (ends && n < state.doc.lines) ranges.push(paragraphEnd.range(from));
+      if (ends) apart = breaks || heading !== undefined;
     }
     for (const mark of view.marks) {
       const colour = host.colour(mark.layer);
@@ -333,10 +417,11 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     if (empty || !current || !event.clipboardData) return false;
     const text = current.text.slice(from, to);
     const classified = host.classified(from, to);
+    const styled = host.styled(from, to);
     event.clipboardData.clearData();
     event.clipboardData.setData("text/plain", toPlain(text));
-    event.clipboardData.setData("text/html", toHtml(text));
-    event.clipboardData.setData(CLIPPING, pack(host.document, { text, classified }));
+    event.clipboardData.setData("text/html", toHtml(text, styled));
+    event.clipboardData.setData(CLIPPING, pack(host.document, { text, classified, styled }));
     event.preventDefault();
     return true;
   };
@@ -367,6 +452,47 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     return true;
   };
 
+  const choose = (to: Chosen) => {
+    chosen = to;
+    host.choosing(to);
+  };
+
+  const format = (property: string, value: string) => {
+    if (cm.state.readOnly) return;
+    const { from, to, empty } = cm.state.selection.main;
+    if (empty) choose({ ...chosen, [property]: value });
+    else host.format({ from, to, paragraph: false, property, value });
+  };
+
+  const toggle = (property: string, value: string) => () => {
+    if (!current) return true;
+    const { main } = cm.state.selection;
+    const now = chosen[property] ?? valueOf(current.text, current.styled, main, property);
+    format(property, now === value ? "" : value);
+    return true;
+  };
+
+  const heading = (value: string) => () => {
+    if (cm.state.readOnly) return true;
+    const { from, to } = cm.state.selection.main;
+    host.format({ from, to, paragraph: true, property: "heading", value });
+    return true;
+  };
+
+  // What phones offer in their own menus.
+  const offered: Record<string, () => boolean> = {
+    formatBold: toggle("weight", "bold"),
+    formatItalic: toggle("slant", "italic"),
+    formatUnderline: toggle("underline", "single"),
+    formatStrikeThrough: toggle("strike", "single"),
+  };
+  const beforeinput = (event: InputEvent): boolean => {
+    const action = offered[event.inputType];
+    if (!action) return false;
+    event.preventDefault();
+    return action();
+  };
+
   const cm = new EditorView({
     parent,
     state: EditorState.create({
@@ -382,13 +508,20 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         ),
         readOnly.of(EditorState.readOnly.of(false)),
         EditorView.lineWrapping,
-        EditorView.domEventHandlers({ copy, cut, paste }),
+        EditorView.domEventHandlers({ copy, cut, paste, beforeinput }),
         EditorView.theme({
           ".cm-scroller": { fontFamily: "Georgia, serif", fontSize: "17px", lineHeight: "1.7" },
         }),
         keymap.of([
           // spec: EDT#typing
           { key: "Enter", run: insertNewline, shift: newLine },
+          // spec: FMT#formatting-of-text
+          { key: "Mod-b", run: toggle("weight", "bold"), preventDefault: true },
+          { key: "Mod-i", run: toggle("slant", "italic"), preventDefault: true },
+          { key: "Mod-u", run: toggle("underline", "single"), preventDefault: true },
+          { key: "Mod-Alt-0", run: heading(""), preventDefault: true },
+          { key: "Mod-Alt-1", run: heading("1"), preventDefault: true },
+          { key: "Mod-Alt-2", run: heading("2"), preventDefault: true },
           { key: "ArrowRight", run: step(1) },
           { key: "ArrowLeft", run: step(-1) },
           // spec: EDT#undo-and-redo
@@ -400,17 +533,27 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         // spec: LST#markings
         hoverTooltip((_view, pos) => {
           const marks = current?.marks.filter((m) => m.from <= pos && pos <= m.to) ?? [];
-          if (marks.length === 0) return null;
+          const formats =
+            current?.styledBy.filter(({ styled: s }) =>
+              s.paragraph
+                ? s.from <= pos && !current!.text.slice(s.from, pos).includes("\n")
+                : s.from <= pos && pos <= s.to,
+            ) ?? [];
+          if (marks.length === 0 && formats.length === 0) return null;
           return {
             pos,
             create: () => {
               const dom = document.createElement("div");
               dom.className = "mark-tooltip";
-              for (const m of marks) {
+              const say = (layer: LayerId, what: string) => {
                 const line = document.createElement("div");
-                line.style.setProperty("--c", host.colour(m.layer));
-                line.textContent = host.describe(m);
+                line.style.setProperty("--c", host.colour(layer));
+                line.textContent = what;
                 dom.append(line);
+              };
+              for (const m of marks) say(m.layer, host.describe(m));
+              for (const { layer, styled } of formats) {
+                say(layer, `${host.label(layer)}: ${describeStyled(styled)}`);
               }
               return { dom };
             },
@@ -443,6 +586,14 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         if (tr.annotation(fromCore) === undefined && (tr.selection || tr.docChanged)) placed = true;
         if (!tr.docChanged || tr.annotation(fromCore)) {
           const before = target.state.selection.main.head;
+          const moves = tr.selection && !tr.annotation(fromCore);
+          if (
+            moves &&
+            !tr.selection!.eq(target.state.selection) &&
+            Object.keys(chosen).length > 0
+          ) {
+            choose({});
+          }
           target.update([tr]);
           const head = target.state.selection.main.head;
           const here = boundariesAt(head);
@@ -461,9 +612,13 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           changes.push({ from, to, text: put?.text ?? inserted.toString() });
         });
         const side = at && changes.some((c) => c.from === at.pos) ? at.side : undefined;
+        const { classified, styled } = put ?? {};
+        const pasted = classified && styled && { classified, styled };
+        const wanted = chosen;
+        if (Object.keys(wanted).length > 0) choose({});
         // Applied here at once, then reconciled with the core's projection.
         target.update([tr]);
-        host.changes(changes.toReversed(), side, put?.classified);
+        host.changes(changes.toReversed(), side, pasted, wanted);
       }
     },
   });
@@ -529,6 +684,19 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     cursor,
     inserting(at: number) {
       insertion = at;
+    },
+    format,
+    sceneBreak() {
+      if (cm.state.readOnly || !current) return;
+      const { from, to } = cm.state.selection.main;
+      const after = current.text.slice(0, from) + current.text.slice(to);
+      const { text, skip } = sceneBreakAt(after, from);
+      cm.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor: from + text.length + skip },
+        scrollIntoView: true,
+        userEvent: "input",
+      });
     },
     focus() {
       cm.focus();

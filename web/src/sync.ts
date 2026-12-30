@@ -1,6 +1,7 @@
 import { changes, unsynced, whileClosed, type Entry, type Library } from "./library.js";
 import { REMOVED, packed, unpacked, type Session } from "./session.js";
-import { standing, type Standing } from "./account.js";
+import { keepDefaults, standing, type Standing } from "./account.js";
+import { receive, untold, watchDefaults } from "./style.js";
 import { RecordingSync } from "./recording-sync.js";
 import { Writing } from "./writing.js";
 
@@ -51,6 +52,7 @@ export class Sync {
   private account: string | undefined = localStorage.getItem(ACCOUNT) ?? undefined;
   /** Whether the server ended a session the author hadn't signed out of. */
   private ended = false;
+  private telling = false;
   private source: EventSource | undefined;
   /** The versions in the account, as last heard. */
   private readonly theirs = new Map<string, string>();
@@ -63,6 +65,9 @@ export class Sync {
 
   constructor(private readonly library: Library) {
     this.writing = new Writing(library, this);
+    watchDefaults(() => {
+      if (this.source && untold()) void this.defaults();
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         this.push();
@@ -106,6 +111,26 @@ export class Sync {
     }
   }
 
+  // spec: FMT#document-style
+  /** Makes the author's defaults the same here and in the account. */
+  private async defaults(): Promise<void> {
+    // Once at a time, or an older answer could come last.
+    if (this.telling) return;
+    this.telling = true;
+    try {
+      const told = untold();
+      const now = told ? await keepDefaults(told) : await standing();
+      if (typeof now !== "string" && now.id === this.account) receive(now.style, told);
+    } catch (error) {
+      // It's tried again on connecting next.
+      console.warn("The defaults couldn't be kept in the account.", error);
+      return;
+    } finally {
+      this.telling = false;
+    }
+    if (untold()) void this.defaults();
+  }
+
   private forget(): void {
     this.disconnect();
     this.account = undefined;
@@ -123,6 +148,7 @@ export class Sync {
     source.addEventListener("ready", () => {
       this.queue(() => this.all());
       this.recordings.soon();
+      void this.defaults();
     });
     this.writing.listen(source);
     source.addEventListener("message", ({ data }: MessageEvent<string>) => {

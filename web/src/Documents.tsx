@@ -4,6 +4,8 @@ import { DOCUMENT_EXTENSION, DOCUMENT_TYPE, download, fileName } from "./files.j
 import { type Entry, type Library, type Synced, unsynced } from "./library.js";
 import { addEmpty, addFile, fileOf } from "./session.js";
 import type { Sync } from "./sync.js";
+import { StyleSettings } from "./StyleSettings.js";
+import { defaults, setDefault, watchDefaults } from "./style.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -57,6 +59,8 @@ export function Documents(props: {
     props.sync.push();
   };
 
+  const [style, setStyle] = createSignal(defaults());
+
   onSettled(() => {
     // spec: ACC#identity
     if (account()) setAccounts(true);
@@ -68,10 +72,12 @@ export function Documents(props: {
     }
     void refresh();
     const unwatch = props.library.watch(refresh);
+    const unwatchDefaults = watchDefaults(() => setStyle(defaults()));
     // Other tabs may have changed documents while this one was out of sight.
     document.addEventListener("visibilitychange", refresh);
     return () => {
       unwatch();
+      unwatchDefaults();
       document.removeEventListener("visibilitychange", refresh);
     };
   });
@@ -167,6 +173,16 @@ export function Documents(props: {
             )}
           </For>
         </ul>
+        <details>
+          <summary>Style</summary>
+          <p class="hint">How documents look, unless you choose otherwise in one.</p>
+          <StyleSettings
+            style={style()}
+            set={(setting, value) => {
+              if (value) setDefault(setting, value);
+            }}
+          />
+        </details>
         <Show when={deleted().length > 0}>
           <details>
             <summary>Deleted ({deleted().length})</summary>

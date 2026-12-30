@@ -3,7 +3,9 @@
 //! Offsets cross the boundary in UTF-16 code units, as the browser counts them; the core counts
 //! characters.
 
-use ashling_core::{Aside, Classified, Document, Kind, LayerId, Op, Refusal, Side, Span, View};
+use ashling_core::{
+	Aside, Classified, Clipping, Document, Kind, LayerId, Op, Refusal, Side, Span, Styled, View,
+};
 use serde::{Serialize, de::DeserializeOwned};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -132,6 +134,19 @@ fn chars_in(text: &str, unit: usize) -> usize {
 	before.count()
 }
 
+/// The formatting of a text with offsets in UTF-16 code units, with them in characters.
+fn styled_in(text: &str, styled: &[Ts<Styled>]) -> Result<Vec<Styled>, JsValue> {
+	let chars = |s: &Ts<Styled>| {
+		let s = from_js(s)?;
+		Ok(Styled {
+			from: chars_in(text, s.from),
+			to: chars_in(text, s.to),
+			..s
+		})
+	};
+	styled.iter().map(chars).collect()
+}
+
 impl Editor {
 	fn projection(&mut self) -> View {
 		let mut view = self.doc.view();
@@ -149,6 +164,14 @@ impl Editor {
 		for m in &mut view.marks {
 			m.from = units[m.from];
 			m.to = units[m.to];
+		}
+		for s in view
+			.styled
+			.iter_mut()
+			.chain(view.styled_by.iter_mut().map(|s| &mut s.styled))
+		{
+			s.from = units[s.from];
+			s.to = units[s.to];
 		}
 		for b in &mut view.boundaries {
 			b.at = units[b.at];
@@ -193,13 +216,72 @@ impl Editor {
 			.collect()
 	}
 
-	/// Changes the text as `change` does, and classifies parts of what it puts in.
+	/// The same, with formatting chosen for what it puts in.
+	#[wasm_bindgen(js_name = changeStyled)]
+	pub fn change_styled(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		styled: Vec<Ts<Styled>>,
+		now: f64,
+		side: Option<Ts<Side>>,
+	) -> Result<Ops, JsValue> {
+		let side = opt(side)?;
+		let (from, to) = (self.chars(from), self.chars(to));
+		let styled = styled_in(text, &styled)?.into_iter().map(|s| Styled {
+			from: from + s.from,
+			to: from + s.to,
+			..s
+		});
+		let styled = styled.collect();
+		ops(self
+			.doc
+			.type_styled(from, to, text, styled, now as u64, side))
+	}
+
+	/// Formats a range of the last view, or every paragraph it touches.
+	pub fn format(&mut self, styled: Ts<Styled>, now: f64) -> Result<Ops, JsValue> {
+		let styled = from_js(&styled)?;
+		let styled = Styled {
+			from: self.chars(styled.from),
+			to: self.chars(styled.to),
+			..styled
+		};
+		ops(self.doc.format(styled, now as u64))
+	}
+
+	/// What a range of the last view is formatted as, with offsets in that range.
+	pub fn styled(&self, from: usize, to: usize) -> Result<Vec<Ts<Styled>>, JsValue> {
+		let start = self.chars(from);
+		let styled = self.doc.styled(start, self.chars(to));
+		let units = |at: usize| self.units[start + at] - self.units[start];
+		let styled = styled.into_iter().map(|s| Styled {
+			from: units(s.from),
+			to: units(s.to),
+			..s
+		});
+		styled.map(|s| to_js(&s)).collect()
+	}
+
+	/// Sets how the whole document looks, or leaves it to the author's default.
+	#[wasm_bindgen(js_name = setStyle)]
+	pub fn set_style(&mut self, setting: &str, value: Option<String>) -> Result<Ops, JsValue> {
+		ops(self.doc.set_style(setting, value.as_deref()))
+	}
+
+	/// Changes the text as `change` does, and classifies and formats parts of what it puts in.
+	#[expect(
+		clippy::too_many_arguments,
+		reason = "structures of lists don't cross the boundary as well"
+	)]
 	pub fn paste(
 		&mut self,
 		from: usize,
 		to: usize,
 		text: &str,
 		classified: Vec<Ts<Classified>>,
+		styled: Vec<Ts<Styled>>,
 		now: f64,
 		side: Option<Ts<Side>>,
 	) -> Result<Ops, JsValue> {
@@ -216,7 +298,18 @@ impl Editor {
 				})
 			})
 			.collect::<Result<Vec<_>, JsValue>>()?;
-		ops(self.doc.paste(from, to, text, classified, now as u64, side))
+		let styled = styled_in(text, &styled)?;
+		ops(self.doc.paste(
+			from,
+			to,
+			Clipping {
+				text: text.to_owned(),
+				classified,
+				styled,
+			},
+			now as u64,
+			side,
+		))
 	}
 
 	pub fn dictate(

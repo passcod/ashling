@@ -9,6 +9,8 @@ import type {
   View,
 } from "./pkg/ashling_wasm.js";
 import { createEditor, type Change, type Editor } from "./editor.js";
+import { FormatBar } from "./FormatBar.js";
+import type { Chosen } from "./format.js";
 import { shownAs } from "./Documents.js";
 import { hidingIn, keepHiding } from "./hiding.js";
 import { createDictation } from "./dictation.js";
@@ -17,6 +19,8 @@ import { NARROW } from "./narrow.js";
 import type { Library, Synced } from "./library.js";
 import { RecordingBar, RecordingsSection } from "./RecordingsPanel.js";
 import type { Session } from "./session.js";
+import { StyleSettings } from "./StyleSettings.js";
+import { defaults, look as lookOf, watchDefaults } from "./style.js";
 import type { Sync } from "./sync.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
@@ -78,6 +82,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
   const [choosing, setChoosing] = createSignal(false);
   const [locked, setLocked] = createSignal(() => props.session.locked);
   const [taking, setTaking] = createSignal(false);
+  const [chosen, setChosen] = createSignal<Chosen>({});
+  const [byDefault, setByDefault] = createSignal(defaults());
   let editor: Editor | undefined;
   let host: HTMLDivElement | undefined;
   let workspace: HTMLElement | undefined;
@@ -198,20 +204,35 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     editor = createEditor(host!, {
       document: props.session.id(),
       classified: (from, to) => props.session.classified(from, to),
-      changes(changes: Change[], side, classified) {
+      styled: (from, to) => props.session.styled(from, to),
+      changes(changes: Change[], side, pasted, wanted) {
         const now = Date.now();
         let refusal: string | undefined;
         for (const c of changes) {
           refusal =
-            props.session.run((core) =>
-              classified
-                ? core.paste(c.from, c.to, c.text, classified, now, side)
-                : core.change(c.from, c.to, c.text, now, side),
-            ) ?? refusal;
+            props.session.run((core) => {
+              const { from, to, text } = c;
+              if (pasted) {
+                return core.paste(from, to, text, pasted.classified, pasted.styled, now, side);
+              }
+              const formats = text ? Object.entries(wanted) : [];
+              if (formats.length === 0) return core.change(from, to, text, now, side);
+              const styled = formats.map(([property, value]) => ({
+                from: 0,
+                to: text.length,
+                paragraph: false,
+                property,
+                value,
+              }));
+              return core.changeStyled(from, to, text, styled, now, side);
+            }) ?? refusal;
         }
         setMessage(refusal ? (REFUSALS[refusal] ?? refusal) : undefined);
         refresh();
       },
+      format: (styled) => act((core) => core.format(styled, Date.now())),
+      choosing: (to) => setChosen(() => to),
+      label: (layer) => layerById().get(layer)?.label ?? "",
       covered: () => setMessage("There's hidden text there. Show it to change it."),
       undo: () => act((core) => core.undo()),
       redo: () => act((core) => core.redo()),
@@ -235,6 +256,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     };
     void look();
     const unwatch = props.library.watch(look);
+    const unwatchDefaults = watchDefaults(() => setByDefault(defaults()));
 
     const query = matchMedia(NARROW);
     const onQuery = () => setNarrow(query.matches);
@@ -262,6 +284,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
 
     return () => {
       unwatch();
+      unwatchDefaults();
       props.sync.writing.onLocked = () => {};
       query.removeEventListener("change", onQuery);
       workspace?.removeEventListener("touchstart", onStart);
@@ -283,6 +306,15 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     const { from, to } = selection();
     act((core) => core.declare(from, to, layer, Date.now()));
   };
+
+  const heading = (value: string) =>
+    act((core) =>
+      core.format({ ...selection(), paragraph: true, property: "heading", value }, Date.now()),
+    );
+
+  const ownStyle = createMemo(() =>
+    Object.fromEntries(view().style.map((s) => [s.setting, s.value])),
+  );
 
   const name = (extension: string) =>
     fileName(shownAs({ title: title(), opening: props.session.opening() }), extension);
@@ -407,8 +439,27 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           {message()}
         </div>
       </Show>
+      <FormatBar
+        view={view()}
+        selection={selection()}
+        chosen={chosen()}
+        disabled={preview() || locked()}
+        format={(property, value) => {
+          editor?.format(property, value);
+          editor?.focus();
+        }}
+        heading={heading}
+        sceneBreak={() => {
+          editor?.sceneBreak();
+          editor?.focus();
+        }}
+      />
       <main class={["workspace", { "panel-open": panelOpen() }]} ref={(el) => (workspace = el)}>
-        <div class="editor" ref={(el) => (host = el)} inert={narrow() && panelOpen()} />
+        <div
+          class={["editor", ...lookOf(view().style, byDefault())]}
+          ref={(el) => (host = el)}
+          inert={narrow() && panelOpen()}
+        />
         <aside class="panel" inert={narrow() && !panelOpen()}>
           <section>
             <h2>New layer</h2>
@@ -448,6 +499,7 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                     <div class="layer-meta">
                       {stateLabel(layer())}, {layer().areas.length}{" "}
                       {layer().areas.length === 1 ? "area" : "areas"}
+                      <Show when={layer().formatted > 0}>, {layer().formatted} formatted</Show>
                       <Show when={layer().origin !== undefined}>
                         , replayed from {layer().originLabel}
                       </Show>
@@ -514,6 +566,12 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
           />
           <section>
             <h2>Document</h2>
+            <StyleSettings
+              style={ownStyle()}
+              defaults={byDefault()}
+              disabled={locked()}
+              set={(setting, value) => act((core) => core.setStyle(setting, value))}
+            />
             <div class="files">
               <button disabled={view().hidden.length > 0} onClick={() => exportText([])}>
                 Export text
