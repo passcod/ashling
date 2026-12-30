@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ashling-core = { workspace = true, features = ["tsify"] }
+ashling-export.workspace = true
 serde.workspace = true
 serde-wasm-bindgen.workspace = true
 tsify.workspace = true

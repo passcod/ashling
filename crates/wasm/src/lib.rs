@@ -4,8 +4,10 @@
 //! characters.
 
 use ashling_core::{
-	Aside, Classified, Clipping, Document, Kind, LayerId, Op, Refusal, Side, Span, Styled, View,
+	Aside, Classified, Clipping, Document, Kind, LayerId, NamedStyle, Op, Refusal, Setting, Side,
+	Span, Styled, View,
 };
+use ashling_export::{Form, export};
 use serde::{Serialize, de::DeserializeOwned};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -54,8 +56,8 @@ fn opt<T: Tsify<JsType: Clone> + DeserializeOwned>(
 	value.as_ref().map(from_js).transpose()
 }
 
-fn ids(layers: &[Ts<LayerId>]) -> Result<Vec<LayerId>, JsValue> {
-	layers.iter().map(from_js).collect()
+fn all<T: Tsify<JsType: Clone> + DeserializeOwned>(values: &[Ts<T>]) -> Result<Vec<T>, JsValue> {
+	values.iter().map(from_js).collect()
 }
 
 fn ops(result: Result<Vec<Op>, Refusal>) -> Result<Ops, JsValue> {
@@ -103,13 +105,22 @@ impl Editor {
 		to_js(&self.projection())
 	}
 
-	pub fn export(&self) -> Result<String, JsValue> {
-		self.doc.export().map_err(refused)
-	}
-
-	#[wasm_bindgen(js_name = exportWithout)]
-	pub fn export_without(&self, layers: Vec<Ts<LayerId>>) -> Result<String, JsValue> {
-		self.doc.export_without(&ids(&layers)?).map_err(refused)
+	/// The contents of a file with the text, but for what these classification layers cover, in the
+	/// form files with this extension have.
+	// spec: DOC#export
+	#[wasm_bindgen(js_name = exportAs)]
+	pub fn export_as(
+		&self,
+		extension: &str,
+		title: &str,
+		style: Vec<Ts<Setting>>,
+		without: Vec<Ts<LayerId>>,
+	) -> Result<Vec<u8>, JsValue> {
+		let form = Form::of(extension).ok_or("no such form")?;
+		let written = self.doc.written(&all(&without)?).map_err(refused)?;
+		let style = all(&style)?.into_iter().map(|s| (s.setting, s.value));
+		export(&written, title, &style.collect(), form)
+			.map_err(|e| JsValue::from_str(&e.to_string()))
 	}
 
 	/// What to hide of the last view to hide what these classification layers cover.
@@ -118,7 +129,7 @@ impl Editor {
 			from: self.units[from],
 			to: self.units[to],
 		};
-		let covered = self.doc.covered(&ids(&layers)?);
+		let covered = self.doc.covered(&all(&layers)?);
 		covered.into_iter().map(|s| to_js(&units(s))).collect()
 	}
 }
@@ -172,6 +183,10 @@ impl Editor {
 		{
 			s.from = units[s.from];
 			s.to = units[s.to];
+		}
+		for d in &mut view.dressed {
+			d.from = units[d.from];
+			d.to = units[d.to];
 		}
 		for b in &mut view.boundaries {
 			b.at = units[b.at];
@@ -240,15 +255,31 @@ impl Editor {
 			.type_styled(from, to, text, styled, now as u64, side))
 	}
 
-	/// Formats a range of the last view, or every paragraph it touches.
-	pub fn format(&mut self, styled: Ts<Styled>, now: f64) -> Result<Ops, JsValue> {
-		let styled = from_js(&styled)?;
-		let styled = Styled {
-			from: self.chars(styled.from),
-			to: self.chars(styled.to),
-			..styled
-		};
+	/// Formats ranges of the last view, or every paragraph they touch, in one edit.
+	pub fn format(&mut self, styled: Vec<Ts<Styled>>, now: f64) -> Result<Ops, JsValue> {
+		let styled = all(&styled)?.into_iter().map(|s| Styled {
+			from: self.chars(s.from),
+			to: self.chars(s.to),
+			..s
+		});
+		let styled = styled.collect();
 		ops(self.doc.format(styled, now as u64))
+	}
+
+	/// Defines a named style, new unless `style` says which it is to be from now on.
+	#[wasm_bindgen(js_name = nameStyle)]
+	pub fn name_style(
+		&mut self,
+		style: Option<usize>,
+		name: &str,
+		look: Vec<Ts<Setting>>,
+	) -> Result<Ops, JsValue> {
+		ops(self.doc.name_style(style, name, all(&look)?))
+	}
+
+	#[wasm_bindgen(js_name = removeStyle)]
+	pub fn remove_style(&mut self, style: usize) -> Result<Ops, JsValue> {
+		ops(self.doc.remove_style(style))
 	}
 
 	/// What a range of the last view is formatted as, with offsets in that range.
@@ -282,6 +313,7 @@ impl Editor {
 		text: &str,
 		classified: Vec<Ts<Classified>>,
 		styled: Vec<Ts<Styled>>,
+		styles: Vec<Ts<NamedStyle>>,
 		now: f64,
 		side: Option<Ts<Side>>,
 	) -> Result<Ops, JsValue> {
@@ -306,6 +338,7 @@ impl Editor {
 				text: text.to_owned(),
 				classified,
 				styled,
+				styles: all(&styles)?,
 			},
 			now as u64,
 			side,
