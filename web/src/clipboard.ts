@@ -3,6 +3,16 @@ import type { Classified } from "./pkg/ashling_wasm.js";
 /** The type of what goes on the clipboard beside the plain text, for only the editor to read. */
 export const CLIPPING = "application/x-ashling";
 
+/** Starts a new line in the same paragraph. */
+export const LINE = "\u2028";
+
+/** The same shape for programs that know of paragraphs. */
+export function toHtml(text: string): string {
+  const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const paragraphs = escaped.replaceAll(LINE, "<br>").split("\n");
+  return paragraphs.map((p) => `<p>${p || "<br>"}</p>`).join("");
+}
+
 export interface Clipping {
   text: string;
   /** What of it is classified, with offsets in it. */

@@ -15,9 +15,19 @@ import {
   keymap,
   type DecorationSet,
 } from "@codemirror/view";
-import { defaultKeymap } from "@codemirror/commands";
-import { CLIPPING, pack, unpack } from "./clipboard.js";
-import type { Boundary, Classified, LayerId, Mark, Side, Span, View } from "./pkg/ashling_wasm.js";
+import { defaultKeymap, insertNewline } from "@codemirror/commands";
+import { CLIPPING, type Clipping, LINE, pack, toHtml, unpack } from "./clipboard.js";
+import {
+  type Boundary,
+  type Classified,
+  type LayerId,
+  type Mark,
+  type Side,
+  type Span,
+  type View,
+  fromPlain,
+  toPlain,
+} from "./pkg/ashling_wasm.js";
 
 export interface Change {
   from: number;
@@ -51,8 +61,15 @@ interface Slot {
 }
 
 const fromCore = Annotation.define<boolean>();
-/** What is classified of the text a change puts in. */
-const pasted = Annotation.define<Classified[]>();
+/** What a change puts in, where that isn't all in what is shown. */
+const putting = Annotation.define<Partial<Clipping> & Pick<Clipping, "text">>();
+
+const paragraphEnd = Decoration.line({ class: "paragraph-end" });
+
+/** Text as it's shown: each new line is one, whether or not it starts a paragraph. */
+function lined(text: string): string {
+  return text.replaceAll(LINE, "\n");
+}
 const setDecorations = StateEffect.define<DecorationSet>();
 const setSlot = StateEffect.define<Slot | null>();
 
@@ -193,6 +210,17 @@ export interface Editor {
   destroy(): void;
 }
 
+// spec: EDT#typing
+function newLine(cm: EditorView): boolean {
+  if (cm.state.readOnly) return false;
+  cm.dispatch(cm.state.replaceSelection("\n"), {
+    annotations: putting.of({ text: LINE }),
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
 export function createEditor(parent: HTMLElement, host: Host): Editor {
   const readOnly = new Compartment();
   let current: View | undefined;
@@ -218,6 +246,11 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
     const view = current;
     if (!view) return Decoration.none;
     const ranges: Range<Decoration>[] = [];
+    // spec: DOC#text
+    for (let n = 1; n < state.doc.lines; n += 1) {
+      const { from, to } = state.doc.line(n);
+      if (view.text[to] !== LINE) ranges.push(paragraphEnd.range(from));
+    }
     for (const mark of view.marks) {
       const colour = host.colour(mark.layer);
       if (mark.from === mark.to) {
@@ -297,12 +330,12 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
   // spec: EDT#copying-and-pasting
   const copy = (event: ClipboardEvent, cm: EditorView): boolean => {
     const { from, to, empty } = cm.state.selection.main;
-    if (empty || !event.clipboardData) return false;
-    const text = cm.state.sliceDoc(from, to);
+    if (empty || !current || !event.clipboardData) return false;
+    const text = current.text.slice(from, to);
     const classified = host.classified(from, to);
-    if (classified.length === 0) return false;
     event.clipboardData.clearData();
-    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData("text/plain", toPlain(text));
+    event.clipboardData.setData("text/html", toHtml(text));
     event.clipboardData.setData(CLIPPING, pack(host.document, { text, classified }));
     event.preventDefault();
     return true;
@@ -318,12 +351,16 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
 
   // spec: EDT#copying-and-pasting
   const paste = (event: ClipboardEvent, cm: EditorView): boolean => {
+    if (cm.state.readOnly) return false;
     const packed = event.clipboardData?.getData(CLIPPING);
-    const clipping = packed && unpack(host.document, packed);
-    if (!clipping || cm.state.readOnly) return false;
+    const plain = event.clipboardData?.getData("text/plain") ?? "";
+    // A single line may be one the editor component copied whole, which it puts back as one.
+    const some = /[\r\n]./.test(plain) ? { text: fromPlain(plain) } : undefined;
+    const put = (packed && unpack(host.document, packed)) || some;
+    if (!put) return false;
     event.preventDefault();
-    cm.dispatch(cm.state.replaceSelection(clipping.text), {
-      annotations: pasted.of(clipping.classified),
+    cm.dispatch(cm.state.replaceSelection(lined(put.text)), {
+      annotations: putting.of(put),
       scrollIntoView: true,
       userEvent: "input.paste",
     });
@@ -350,6 +387,8 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           ".cm-scroller": { fontFamily: "Georgia, serif", fontSize: "17px", lineHeight: "1.7" },
         }),
         keymap.of([
+          // spec: EDT#typing
+          { key: "Enter", run: insertNewline, shift: newLine },
           { key: "ArrowRight", run: step(1) },
           { key: "ArrowLeft", run: step(-1) },
           // spec: EDT#undo-and-redo
@@ -417,13 +456,14 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
         }
         const at = target.state.field(slot);
         const changes: Change[] = [];
+        const put = tr.annotation(putting);
         tr.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
-          changes.push({ from, to, text: inserted.toString() });
+          changes.push({ from, to, text: put?.text ?? inserted.toString() });
         });
         const side = at && changes.some((c) => c.from === at.pos) ? at.side : undefined;
         // Applied here at once, then reconciled with the core's projection.
         target.update([tr]);
-        host.changes(changes.toReversed(), side, tr.annotation(pasted));
+        host.changes(changes.toReversed(), side, put?.classified);
       }
     },
   });
@@ -433,10 +473,11 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
       current = view;
       covered = hide;
       const doc = cm.state.doc.toString();
+      const text = lined(view.text);
       const at = insertion;
       insertion = undefined;
-      if (at !== undefined && view.text.length > doc.length) {
-        const insert = view.text.slice(at, at + view.text.length - doc.length);
+      if (at !== undefined && text.length > doc.length) {
+        const insert = text.slice(at, at + text.length - doc.length);
         const { main } = cm.state.selection;
         cm.dispatch({
           changes: { from: at, insert },
@@ -446,18 +487,18 @@ export function createEditor(parent: HTMLElement, host: Host): Editor {
           }),
           annotations: fromCore.of(true),
         });
-      } else if (doc !== view.text) {
+      } else if (doc !== text) {
         // Only what differs, so that the cursor and the scroll stay by the text they were at.
-        const most = Math.min(doc.length, view.text.length);
+        const most = Math.min(doc.length, text.length);
         let from = 0;
-        while (from < most && doc[from] === view.text[from]) from += 1;
+        while (from < most && doc[from] === text[from]) from += 1;
         let same = 0;
-        while (same < most - from && doc.at(-1 - same) === view.text.at(-1 - same)) same += 1;
+        while (same < most - from && doc.at(-1 - same) === text.at(-1 - same)) same += 1;
         cm.dispatch({
           changes: {
             from,
             to: doc.length - same,
-            insert: view.text.slice(from, view.text.length - same),
+            insert: text.slice(from, text.length - same),
           },
           annotations: fromCore.of(true),
         });

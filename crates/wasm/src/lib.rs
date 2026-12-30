@@ -13,6 +13,18 @@ type Ops = Vec<Ts<Op>>;
 /// What in a transcript isn't meant for the text.
 type Asides = Vec<Ts<Aside>>;
 
+/// Text as plain text, for outside the editor.
+#[wasm_bindgen(js_name = toPlain)]
+pub fn to_plain(text: &str) -> String {
+	ashling_core::to_plain(text)
+}
+
+/// The text that plain text from outside the editor stands for.
+#[wasm_bindgen(js_name = fromPlain)]
+pub fn from_plain(plain: &str) -> String {
+	ashling_core::from_plain(plain)
+}
+
 #[wasm_bindgen]
 pub struct Editor {
 	doc: Document,

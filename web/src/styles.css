@@ -406,6 +406,10 @@ button:disabled .light {
   background: #d22;
 }
 
+.paragraph-end {
+  padding-bottom: 0.7em !important;
+}
+
 .heard {
   color: #777;
   font-style: italic;
