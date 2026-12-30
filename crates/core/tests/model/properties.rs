@@ -20,6 +20,16 @@ enum Action {
 		output: Option<String>,
 		floating: bool,
 	},
+	Unclassify {
+		at: usize,
+		len: usize,
+		layer: usize,
+	},
+	PastePlain {
+		at: usize,
+		del: usize,
+		text: String,
+	},
 	Paste {
 		at: usize,
 		del: usize,
@@ -85,6 +95,10 @@ fn action() -> impl Strategy<Value = Action> {
 			.prop_map(|(at, text, value)| Action::TypeStyled { at, text, value }),
 		2 => (any::<usize>(), 1..5usize, proptest::option::of("[x-z]{0,3}"), any::<bool>())
 			.prop_map(|(at, len, output, floating)| Action::Declare { at, len, output, floating }),
+		2 => (any::<usize>(), 0..5usize, any::<usize>())
+			.prop_map(|(at, len, layer)| Action::Unclassify { at, len, layer }),
+		1 => (any::<usize>(), 0..6usize, "[a-c\n]{1,3}")
+			.prop_map(|(at, del, text)| Action::PastePlain { at, del, text }),
 		1 => prop_oneof![
 			Just(Action::NewLayer { kind: Kind::Transformation, floating: false }),
 			Just(Action::NewLayer { kind: Kind::Classification, floating: false }),
@@ -205,6 +219,17 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 			};
 			doc.declare_area(from, to, layer, output, *now)
 		}
+		Action::Unclassify { at, len: n, layer } => match pick(*layer) {
+			Some(l) => {
+				let from = at % (len + 1);
+				doc.unclassify_area(from, (from + n).min(len), l, *now)
+			}
+			None => Ok(vec![]),
+		},
+		Action::PastePlain { at, del, text } => {
+			let from = at % (len + 1);
+			doc.paste_plain(from, (from + del).min(len), text, vec![], *now, None)
+		}
 		Action::Name { style, name, value } => {
 			doc.name_style(*style, name, vec![Setting::from(("p", value))])
 		}
@@ -244,12 +269,25 @@ proptest! {
 			if ops.is_empty() {
 				prop_assert_eq!(&doc, &before, "a refused action changed nothing");
 			}
+			let ops_made = ops.clone();
 			log.extend(ops);
 			let view = doc.view();
 
 			// spec: FMT#formatting-and-layers
 			if let Action::Format { .. } = action {
 				prop_assert_eq!(&view.text, &before.view().text);
+			}
+			if let Action::Unclassify { .. } = action {
+				prop_assert_eq!(&view.text, &before.view().text);
+				if !ops_made.is_empty() && before.view().editable {
+					let mut undone = doc.clone();
+					undone.undo_edit().expect("undone");
+					let areas = |doc: &Document| {
+						let layers = doc.view().layers.into_iter();
+						layers.filter(|l| l.kind == Kind::Classification).map(|l| (l.id, l.areas)).collect::<Vec<_>>()
+					};
+					prop_assert_eq!(areas(&undone), areas(&before));
+				}
 			}
 			let shown: Vec<char> = view.text.chars().collect();
 			// spec: FMT#named-styles

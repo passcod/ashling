@@ -113,7 +113,8 @@ pub struct Edit {
 	/// Atoms of the text beneath newly removed (transformation) or marked (fixed classification).
 	#[serde(with = "runs", default, skip_serializing_if = "Vec::is_empty")]
 	pub removed: Vec<AtomId>,
-	/// Atoms this layer had created and the edit deleted.
+	/// Atoms this layer had created and the edit deleted (transformation), or had marked and the
+	/// edit unmarked (fixed classification).
 	#[serde(with = "runs", default, skip_serializing_if = "Vec::is_empty")]
 	pub killed: Vec<AtomId>,
 	#[serde(with = "runs", default, skip_serializing_if = "Vec::is_empty")]

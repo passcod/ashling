@@ -26,6 +26,16 @@ struct FloatingBefore {
 	to: usize,
 }
 
+/// Which floating areas that cover some of what a change replaces take in what it puts in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Joins {
+	Any,
+	/// Those that cover all of what it replaces.
+	Whole,
+	/// Those that cover more than that on both sides.
+	Around,
+}
+
 enum Want {
 	Keep,
 	Inside,
@@ -129,7 +139,22 @@ impl Document {
 	) -> Result<(), Refusal> {
 		self.require_editable()?;
 		let active = self.active_transformation()?;
-		self.replace_in(active, from, to, text, at, side, false, false)
+		self.replace_in(active, from, to, text, at, side, Joins::Any, false)
+	}
+
+	/// The same over text that is classified in part.
+	// spec: EDT#typing
+	pub(crate) fn overwrite(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		at: u64,
+		side: Option<Side>,
+	) -> Result<(), Refusal> {
+		self.require_editable()?;
+		let active = self.active_transformation()?;
+		self.replace_in(active, from, to, text, at, side, Joins::Whole, false)
 	}
 
 	/// The same with text that is classified apart from what it replaces.
@@ -145,7 +170,7 @@ impl Document {
 	) -> Result<(), Refusal> {
 		self.require_editable()?;
 		let active = self.active_transformation()?;
-		self.replace_in(active, from, to, text, at, side, true, dressed)
+		self.replace_in(active, from, to, text, at, side, Joins::Around, dressed)
 	}
 
 	/// The same in a layer the editor finished, wherever it is in the stack.
@@ -165,7 +190,7 @@ impl Document {
 		if !self.layer(layer).finished {
 			return Err(Refusal::NotActive);
 		}
-		self.replace_in(layer, from, to, text, at, None, false, false)
+		self.replace_in(layer, from, to, text, at, None, Joins::Any, false)
 	}
 
 	#[expect(
@@ -180,7 +205,7 @@ impl Document {
 		text: &str,
 		at: u64,
 		side: Option<Side>,
-		apart: bool,
+		joins: Joins,
 		dressed: bool,
 	) -> Result<(), Refusal> {
 		let ctx = self.ctx(true);
@@ -237,7 +262,7 @@ impl Document {
 		if let Some(alike) = alike.filter(|_| !dressed) {
 			self.join(&created, alike, false);
 		}
-		let floating = self.adjust_floating(&floating, from, to, slot, &created, side, apart);
+		let floating = self.adjust_floating(&floating, from, to, slot, &created, side, joins);
 		let edit = Edit {
 			removed,
 			killed,
@@ -265,7 +290,7 @@ impl Document {
 		slot: usize,
 		created: &[AtomId],
 		side: Option<Side>,
-		apart: bool,
+		joins: Joins,
 	) -> Vec<FloatingChange> {
 		let k = created.len();
 		let mut changes: Vec<FloatingChange> = Vec::new();
@@ -274,6 +299,12 @@ impl Document {
 			let overlaps = from < f.to && to > f.from;
 			let want = if overlaps {
 				let all = f.from >= from && f.to <= to;
+				let whole = f.from <= from && f.to >= to;
+				let apart = match joins {
+					Joins::Any => false,
+					Joins::Whole => !whole,
+					Joins::Around => true,
+				};
 				match (k, all) {
 					(0, true) => Want::Remove,
 					(0, false) => Want::Keep,
@@ -465,6 +496,109 @@ impl Document {
 		}
 	}
 
+	/// Takes a range of the text out of a classification layer, or the areas at an offset.
+	// spec: EDT#unclassifying
+	pub(crate) fn unclassify(
+		&mut self,
+		from: usize,
+		to: usize,
+		target: LayerId,
+		at: u64,
+	) -> Result<(), Refusal> {
+		self.require_editable()?;
+		let ctx = self.ctx(true);
+		let i = ctx.index_of(target).ok_or(Refusal::NoSuchLayer)?;
+		let visible = ctx.visible_indices();
+		if from > to || to > visible.len() {
+			return Err(Refusal::OutOfRange);
+		}
+		let offset = |a: &AtomId| {
+			let g = self.atoms.index(*a);
+			visible.partition_point(|&v| v < g)
+		};
+		let taken = |first: usize, last: usize| {
+			if from < to {
+				(from.max(first), to.min(last))
+			} else if (first..=last).contains(&from) {
+				(first, last)
+			} else {
+				(last, last)
+			}
+		};
+		match &self.layer(target).content {
+			Content::Transformation { .. } => Err(Refusal::WrongKind),
+			Content::Fixed { marked } => {
+				// spec: STK#active-layer
+				if ctx.active() != Some(i) {
+					return Err(Refusal::NotActive);
+				}
+				let mut killed = Vec::new();
+				for area in ctx.areas(i) {
+					let offsets: Vec<usize> = area.input.iter().map(offset).collect();
+					let (first, last) = (offsets[0], offsets[offsets.len() - 1] + 1);
+					let (start, end) = taken(first, last);
+					let atoms = visible.get(start..end).unwrap_or_default().iter();
+					let atoms = atoms.map(|&g| self.atoms.at(g));
+					killed.extend(atoms.filter(|a| marked.contains(a)));
+				}
+				if killed.is_empty() {
+					return Err(Refusal::Empty);
+				}
+				drop(ctx);
+				let edit = Edit {
+					killed,
+					..Edit::new(at)
+				};
+				let layer = self.layer_mut(target);
+				apply_edit(&mut layer.content, &edit, true);
+				layer.push_edit(edit);
+				Ok(())
+			}
+			Content::Floating { areas } => {
+				let before = areas.clone();
+				let mut after = Vec::new();
+				for (b, covered) in ctx.floating_areas(i) {
+					let ends = covered.first().zip(covered.last());
+					let Some((first, last)) = ends.map(|(f, l)| (offset(f), offset(l) + 1)) else {
+						after.push(b);
+						continue;
+					};
+					let (start, end) = taken(first, last);
+					if start >= end {
+						after.push(b);
+						continue;
+					}
+					if first < start {
+						let end = self.atoms.at(visible[start - 1]);
+						after.push(Bounds { end, ..b });
+					}
+					if end < last {
+						let start = self.atoms.at(visible[end]);
+						after.push(Bounds { start, ..b });
+					}
+				}
+				if after == before {
+					return Err(Refusal::Empty);
+				}
+				drop(ctx);
+				let active = self.active_transformation()?;
+				self.layer_mut(target).content = Content::Floating {
+					areas: after.clone(),
+				};
+				// spec: EDT#undo-and-redo
+				self.layer_mut(active).push_edit(Edit {
+					floating: vec![FloatingChange {
+						layer: target,
+						before,
+						after,
+					}],
+					..Edit::new(at)
+				});
+				Ok(())
+			}
+		}
+	}
+
 	// spec: REV#reverts
 	pub(crate) fn revert(&mut self, layer: LayerId, area: usize, at: u64) -> Result<(), Refusal> {
 		self.require_editable()?;
@@ -644,10 +778,14 @@ fn apply_edit(content: &mut Content, edit: &Edit, forward: bool) {
 		Content::Fixed { marked } => {
 			if forward {
 				marked.extend(&edit.removed);
+				for a in &edit.killed {
+					marked.remove(a);
+				}
 			} else {
 				for a in &edit.removed {
 					marked.remove(a);
 				}
+				marked.extend(&edit.killed);
 			}
 		}
 		Content::Floating { .. } => {}

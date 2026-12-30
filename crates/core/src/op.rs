@@ -34,6 +34,15 @@ pub enum Op {
 		at: u64,
 		side: Option<Side>,
 	},
+	/// A change to text that is classified in part, which only takes on the classifications that
+	/// cover all of it.
+	Overwrite {
+		from: usize,
+		to: usize,
+		text: String,
+		at: u64,
+		side: Option<Side>,
+	},
 	/// A change that puts in text classified where it was copied from, and so doesn't take on the
 	/// classifications of what it replaces.
 	Paste {
@@ -59,6 +68,13 @@ pub enum Op {
 		to: usize,
 		layer: Option<LayerId>,
 		output: Option<String>,
+		at: u64,
+	},
+	/// Takes a range out of a classification layer, or the area at an offset.
+	Unclassify {
+		from: usize,
+		to: usize,
+		layer: LayerId,
 		at: u64,
 	},
 	/// Gives characters, or the paragraphs a range touches, a value for a property.
@@ -130,6 +146,19 @@ impl Document {
 				at,
 				side,
 			} => self.replace(*from, *to, text, *at, *side),
+			Op::Overwrite {
+				from,
+				to,
+				text,
+				at,
+				side,
+			} => self.overwrite(*from, *to, text, *at, *side),
+			Op::Unclassify {
+				from,
+				to,
+				layer,
+				at,
+			} => self.unclassify(*from, *to, *layer, *at),
 			Op::Paste {
 				from,
 				to,
@@ -272,18 +301,71 @@ impl Document {
 		now: u64,
 		side: Option<Side>,
 	) -> Result<Vec<Op>, Refusal> {
+		self.put_text(from, to, text, styled, false, now, side)
+	}
+
+	/// The same with plain text pasted from elsewhere.
+	pub fn paste_plain(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		styled: Vec<Styled>,
+		now: u64,
+		side: Option<Side>,
+	) -> Result<Vec<Op>, Refusal> {
+		self.put_text(from, to, text, styled, true, now, side)
+	}
+
+	#[expect(
+		clippy::too_many_arguments,
+		reason = "each says something else of the change"
+	)]
+	fn put_text(
+		&mut self,
+		from: usize,
+		to: usize,
+		text: &str,
+		styled: Vec<Styled>,
+		pasted: bool,
+		now: u64,
+		side: Option<Side>,
+	) -> Result<Vec<Op>, Refusal> {
 		let Moved {
 			from,
 			to,
 			text,
 			styled: moved,
 		} = self.keep_paragraphs(from, to, text);
-		let change = Op::Change {
-			from,
-			to,
-			text,
-			at: now,
-			side,
+		let at = now;
+		let replaces = from < to && !text.is_empty();
+		let change = if replaces && pasted {
+			// spec: EDT#copying-and-pasting
+			Op::Paste {
+				from,
+				to,
+				text,
+				at,
+				side,
+				dressed: false,
+			}
+		} else if replaces && self.is_classified_in_part(from, to) {
+			// spec: EDT#typing
+			Op::Overwrite {
+				from,
+				to,
+				text,
+				at,
+				side,
+			}
+		} else {
+			Op::Change {
+				from,
+				to,
+				text,
+				at,
+				side,
+			}
 		};
 		let change = self.transformation_layer_first(now, true, change);
 		if styled.is_empty() && moved.is_empty() {
@@ -394,6 +476,29 @@ impl Document {
 			output: output.map(str::to_owned),
 			at: now,
 		}])
+	}
+
+	/// Takes a range of the text out of a classification layer, or the area at an offset.
+	// spec: EDT#unclassifying
+	pub fn unclassify_area(
+		&mut self,
+		from: usize,
+		to: usize,
+		layer: LayerId,
+		now: u64,
+	) -> Result<Vec<Op>, Refusal> {
+		let op = Op::Unclassify {
+			from,
+			to,
+			layer,
+			at: now,
+		};
+		let floating = self.stack().contains(&layer) && self.layer(layer).content.is_floating();
+		if floating {
+			self.run(self.transformation_layer_first(now, false, op))
+		} else {
+			self.run(vec![op])
+		}
 	}
 
 	pub fn start_layer(

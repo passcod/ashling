@@ -54,6 +54,12 @@ impl Document {
 		found
 	}
 
+	/// Whether a floating area covers some of a range and not the rest.
+	pub(crate) fn is_classified_in_part(&self, from: usize, to: usize) -> bool {
+		let mut classified = self.classified(from, to).into_iter();
+		classified.any(|c| c.from > 0 || c.to < to - from)
+	}
+
 	/// Puts text in place of the range `from..to` as if typed, classified and formatted as it was
 	/// where it was copied from. Returns the operations to log.
 	// spec: EDT#copying-and-pasting
@@ -330,5 +336,110 @@ mod tests {
 			.expect("declared");
 		doc.undo_edit().expect("undone");
 		is(&areas(&doc), &[("Notes", &["One. Two. Three."])]);
+	}
+
+	// spec: EDT#copying-and-pasting
+	#[test]
+	fn plain_text_pasted_over_classified_text_is_not_classified() {
+		for (from, to) in [(0, 16), (5, 9), (3, 9), (5, 12)] {
+			let mut doc = written("One. Two. Three.");
+			cover(&mut doc, Some("Notes"), 5, 9);
+			doc.paste_plain(from, to, "New", vec![], 1, None)
+				.expect("pasted");
+			assert!(!doc.view().text.contains("Two"));
+			is(&areas(&doc), &[("Notes", &[])]);
+			doc.undo_edit().expect("undone");
+			is(&areas(&doc), &[("Notes", &["Two."])]);
+		}
+		let mut doc = written("One. Two. Three.");
+		cover(&mut doc, Some("Notes"), 5, 9);
+		doc.paste_plain(6, 7, "New", vec![], 1, None)
+			.expect("pasted");
+		is(&areas(&doc), &[("Notes", &["TNewo."])]);
+	}
+
+	// spec: EDT#typing
+	#[test]
+	fn typing_over_text_classified_in_part_does_not_spread_it() {
+		for (from, to, notes) in [
+			(0, 16, &[] as &[&str]),
+			(3, 7, &["o."]),
+			(7, 12, &["Tw"]),
+			(5, 9, &["New"]),
+			(6, 7, &["TNewo."]),
+		] {
+			let mut doc = written("One. Two. Three.");
+			cover(&mut doc, Some("Notes"), 5, 9);
+			let ops = doc.type_change(from, to, "New", 1, None).expect("typed");
+			assert_eq!(ops.len(), 1);
+			is(&areas(&doc), &[("Notes", notes)]);
+			doc.undo_edit().expect("undone");
+			is(&areas(&doc), &[("Notes", &["Two."])]);
+		}
+
+		// Part of a note is also something else, and all of it is typed over.
+		let mut doc = written("One. Two. Three.");
+		cover(&mut doc, Some("Notes"), 5, 9);
+		cover(&mut doc, Some("Fillers"), 6, 7);
+		doc.type_change(5, 9, "New", 1, None).expect("typed");
+		is(&areas(&doc), &[("Notes", &["New"]), ("Fillers", &[])]);
+	}
+
+	// spec: EDT#unclassifying
+	#[test]
+	fn classified_text_can_be_unclassified() {
+		for (from, to, notes) in [
+			(5, 9, &[] as &[&str]),
+			(0, 16, &[]),
+			(6, 7, &["T", "o."]),
+			(0, 7, &["o."]),
+			(8, 12, &["Two"]),
+			(5, 5, &[]),
+			(7, 7, &[]),
+			(9, 9, &[]),
+		] {
+			let mut doc = written("One. Two. Three.");
+			let layer = cover(&mut doc, Some("Notes"), 5, 9);
+			doc.unclassify_area(from, to, layer, 1)
+				.expect("unclassified");
+			assert_eq!(doc.view().text, "One. Two. Three.");
+			is(&areas(&doc), &[("Notes", notes)]);
+			doc.undo_edit().expect("undone");
+			is(&areas(&doc), &[("Notes", &["Two."])]);
+			doc.redo_edit().expect("redone");
+			is(&areas(&doc), &[("Notes", notes)]);
+			let saved = Document::restore(&doc.save().expect("saved")).expect("restored");
+			assert_eq!(saved.view(), doc.view());
+		}
+
+		let mut doc = written("One. Two. Three.");
+		let layer = cover(&mut doc, Some("Notes"), 5, 9);
+		for (from, to) in [(0, 5), (3, 3), (9, 12)] {
+			let refused = doc.unclassify_area(from, to, layer, 1);
+			assert_eq!(refused, Err(Refusal::Empty));
+		}
+	}
+
+	// spec: EDT#unclassifying
+	#[test]
+	fn a_fixed_layer_can_be_unclassified_while_it_is_active() {
+		let marked = |doc: &Document| -> Vec<String> {
+			let layers = doc.view().layers.into_iter();
+			let notes = layers.filter(|l| l.label == "Notes");
+			notes.flat_map(|l| l.areas).map(|a| a.input).collect()
+		};
+		let mut doc = written("One. Two. Three.");
+		doc.start_layer(Kind::Classification, false, Some("Notes".into()), 1)
+			.expect("started");
+		let layer = doc.active_layer().expect("active");
+		doc.declare_area(5, 9, None, None, 1).expect("declared");
+		doc.unclassify_area(6, 7, layer, 1).expect("unclassified");
+		assert_eq!(marked(&doc), &["T", "o."]);
+		doc.undo_edit().expect("undone");
+		assert_eq!(marked(&doc), &["Two."]);
+		doc.redo_edit().expect("redone");
+		doc.type_change(0, 0, "x", 1, None).expect("typed");
+		let refused = doc.unclassify_area(6, 7, layer, 1);
+		assert_eq!(refused, Err(Refusal::NotActive));
 	}
 }
