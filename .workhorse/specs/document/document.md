@@ -67,7 +67,7 @@ Export MUST NOT be available while the projection is only partly [computable](..
 
 ## Formatted forms
 
-The author MUST be able to export as Markdown (CommonMark), LaTeX, a Word document (`.docx`) and an OpenDocument text (`.odt`).
+The author MUST be able to export as Markdown (CommonMark), LaTeX, Typst, a Word document (`.docx`) and an OpenDocument text (`.odt`).
 In each, all of the text MUST be there, in its paragraphs and lines, and no character of it MUST be read as markup.
 Headings, scene breaks and [formatting](../editing/formatting.md) MUST be kept as far as the form has a way to say them, and otherwise left out.
 
@@ -75,10 +75,11 @@ Headings, scene breaks and [formatting](../editing/formatting.md) MUST be kept a
 | --- | --- |
 | Markdown | bold, italics, strikethrough, underline, monospaced type; a named style as those of its look |
 | LaTeX | everything, with each named style as a command of its own |
+| Typst | everything, with each named style as a function of its own |
 | Word, OpenDocument | everything, with each named style as a character style of the same name |
 
-In LaTeX, Word and OpenDocument, paragraphs MUST be set apart and scene breaks MUST look as the [document's style](../editing/formatting.md#document-style) says.
-In Word and OpenDocument, headings MUST be the program's own, and the document's title MUST be given as the file's title and not added to the text.
+In LaTeX, Typst, Word and OpenDocument, paragraphs MUST be set apart and scene breaks MUST look as the [document's style](../editing/formatting.md#document-style) says.
+In Typst, Word and OpenDocument, headings MUST be the program's own, and the document's title MUST be given as the file's title and not added to the text.
 
 ## Document files
 
