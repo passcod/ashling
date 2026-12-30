@@ -177,7 +177,7 @@ Kept out to keep the core idea isolated. Each could be added later as a producer
 - Filtering by classification layer: showing only the text a classification layer marks, or everything except it. For commentary that is both a prose-only and a commentary-only view, but it applies to any classification layer. In a narrative with several points of view, a layer per character would give "only character A's parts" or "everything except character A's parts", which helps check continuity: does every character know this, or only A, and if only A, does anyone act on information they don't have?
 - Applying existing layers from elsewhere in the tree, and editing a layer's contents directly (see [Building on a branch](#building-on-a-branch)): possible in the model, with no interface for them.
 - Per-area overrides of a layer's effect.
-- Formatting. The product will want it eventually, possibly as a markup language such as Markdown or Typst underneath, which would keep the document text and layers working over it unchanged. The proof of concept is plain text only, and the choice of editor component (Q24) shouldn't rule formatting out.
+- Formatting. The product will want it eventually, possibly as a markup language such as Markdown or Typst underneath, which would keep the document text and layers working over it unchanged. The proof of concept is plain text only, and the choice of editor component (Q24) shouldn't rule formatting out. Since looked at in [its own working doc](../prose/working-doc.md), which argues against markup.
 - Export formats beyond plain text, project export with metadata, mobile polish.
 
 ## Open questions
