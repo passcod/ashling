@@ -618,6 +618,9 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
               disabled={locked()}
               set={(setting, value) => act((core) => core.setStyle(setting, value))}
             />
+          </section>
+          <section class="saving">
+            <h2>Save and export</h2>
             <div class="files">
               <select
                 aria-label="Export as"
@@ -636,6 +639,8 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                   Export without hidden text
                 </button>
               </Show>
+            </div>
+            <div class="files">
               <button onClick={saveFile}>Save to file</button>
             </div>
             <Show when={uploaded()}>

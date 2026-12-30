@@ -112,6 +112,14 @@ select {
   gap: 0.4rem;
 }
 
+.saving {
+  margin-top: 2rem;
+}
+
+.saving .files + .files {
+  margin-top: 1rem;
+}
+
 .documents {
   overflow: auto;
   width: 100%;
