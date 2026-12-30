@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { colour } from "./colour.js";
 import { STYLE, headingOf, valueOf, type Chosen } from "./format.js";
 import { FontSelect, LookButtons, stay } from "./LookControls.js";
@@ -64,20 +64,24 @@ export function FormatBar(props: {
       >
         Scene break
       </button>
-      <For each={props.classifying} keyed={(l) => l.id}>
-        {(layer) => (
-          <button
-            class="unclassify"
-            style={{ "--c": colour(layer().id) }}
-            disabled={props.disabled}
-            onPointerDown={stay}
-            onMouseDown={stay}
-            onClick={() => props.unclassify(layer().id)}
-          >
-            Unclassify {layer().label}
-          </button>
-        )}
-      </For>
+      <Show when={props.classifying.length > 0}>
+        <div class="classifying">
+          <For each={props.classifying} keyed={(l) => l.id}>
+            {(layer) => (
+              <button
+                class="unclassify"
+                style={{ "--c": colour(layer().id) }}
+                disabled={props.disabled}
+                onPointerDown={stay}
+                onMouseDown={stay}
+                onClick={() => props.unclassify(layer().id)}
+              >
+                Unclassify {layer().label}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }

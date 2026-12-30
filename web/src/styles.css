@@ -545,6 +545,11 @@ button:disabled .light {
   white-space: nowrap;
 }
 
+.classifying {
+  display: flex;
+  gap: 0.3rem;
+}
+
 .format-bar .unclassify {
   max-width: 16em;
   overflow: hidden;
@@ -780,9 +785,12 @@ button.look[aria-pressed="true"] {
     padding: 0.3rem 0.6rem;
   }
 
-  /* Off the end of the bar, it wouldn't be seen to have appeared. */
-  .format-bar .unclassify {
+  /* Off either end of the bar, it wouldn't be seen to have appeared. */
+  .classifying {
     order: -1;
+    position: sticky;
+    left: 0;
+    z-index: 1;
   }
 
   .preview-banner {
