@@ -22,6 +22,14 @@ pub struct Classified {
 	pub to: usize,
 }
 
+/// Text copied from a document, with what goes with it. Offsets are in the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Clipping {
+	pub text: String,
+	pub classified: Vec<Classified>,
+	pub styled: Vec<Styled>,
+}
+
 impl Document {
 	/// What the floating layers cover of a range of the text, with offsets in that range.
 	// spec: EDT#copying-and-pasting
@@ -51,12 +59,15 @@ impl Document {
 		&mut self,
 		from: usize,
 		to: usize,
-		text: &str,
-		classified: Vec<Classified>,
-		styled: Vec<Styled>,
+		clipping: Clipping,
 		now: u64,
 		side: Option<Side>,
 	) -> Result<Vec<Op>, Refusal> {
+		let Clipping {
+			text,
+			classified,
+			styled,
+		} = clipping;
 		let length = text.chars().count();
 		let place = |at: usize| from + at.min(length);
 		let areas = classified
@@ -84,7 +95,7 @@ impl Document {
 		let put = Op::Paste {
 			from,
 			to,
-			text: text.to_owned(),
+			text,
 			at: now,
 			side,
 			dressed: styled.iter().any(|s| !s.paragraph),
@@ -192,6 +203,14 @@ mod tests {
 		assert_eq!(areas, wanted);
 	}
 
+	fn clipping(text: &str, classified: Vec<Classified>) -> Clipping {
+		Clipping {
+			text: text.into(),
+			classified,
+			..Clipping::default()
+		}
+	}
+
 	// spec: EDT#copying-and-pasting
 	#[test]
 	fn classifications_go_with_the_text_to_another_document() {
@@ -206,7 +225,7 @@ mod tests {
 
 		let mut to = written("Start end.");
 		let ops = to
-			.paste(6, 6, "o é𝄞. Three.", copied.clone(), Vec::new(), 1, None)
+			.paste(6, 6, clipping("o é𝄞. Three.", copied.clone()), 1, None)
 			.expect("pasted");
 		assert_eq!(to.view().text, "Start o é𝄞. Three.end.");
 		is(
@@ -215,7 +234,7 @@ mod tests {
 		);
 
 		// The layers are there now.
-		to.paste(0, 0, "o é𝄞. Three.", copied, Vec::new(), 2, None)
+		to.paste(0, 0, clipping("o é𝄞. Three.", copied), 2, None)
 			.expect("pasted");
 		is(
 			&areas(&to),
@@ -241,7 +260,7 @@ mod tests {
 		cover(&mut doc, Some("Notes"), 5, 9);
 		let copied = doc.classified(5, 9);
 		doc.type_change(5, 9, "", 1, None).expect("cut");
-		doc.paste(0, 0, "Two. ", copied, Vec::new(), 1, Some(Side::Before))
+		doc.paste(0, 0, clipping("Two. ", copied), 1, Some(Side::Before))
 			.expect("pasted");
 		is(&areas(&doc), &[("Notes", &["One."]), ("Notes", &["Two."])]);
 
@@ -273,7 +292,7 @@ mod tests {
 				from: 2,
 				to: 3,
 			};
-			doc.paste(from, to, "a b c", vec![copied], Vec::new(), 1, None)
+			doc.paste(from, to, clipping("a b c", vec![copied]), 1, None)
 				.expect("pasted");
 			let left: String = text.chars().take(from).collect();
 			let right: String = text.chars().skip(to).collect();

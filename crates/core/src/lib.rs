@@ -3,7 +3,7 @@
 
 pub use crate::{
 	atoms::AtomId,
-	classified::Classified,
+	classified::{Classified, Clipping},
 	dictation::{Aside, AsideKind, sentences},
 	document::{Branch, BranchId, Document, ForkOrigin, Refusal, State},
 	edit::Side,

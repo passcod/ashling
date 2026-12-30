@@ -1,4 +1,4 @@
-use ashling_core::{Classified, Document, Kind, Side, Styled};
+use ashling_core::{Classified, Clipping, Document, Kind, Side, Styled};
 use proptest::prelude::*;
 
 use crate::START;
@@ -130,15 +130,12 @@ fn run(doc: &mut Document, now: &mut u64, action: &Action) -> Vec<ashling_core::
 				property: "p".into(),
 				value: value.clone(),
 			});
-			doc.paste(
-				from,
-				to,
-				text,
-				vec![classified],
-				styled.collect(),
-				*now,
-				None,
-			)
+			let clipping = Clipping {
+				text: text.clone(),
+				classified: vec![classified],
+				styled: styled.collect(),
+			};
+			doc.paste(from, to, clipping, *now, None)
 		}
 		Action::Format {
 			at,

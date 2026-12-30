@@ -1,4 +1,4 @@
-use ashling_core::{Document, Kind, Refusal, Styled, Unreadable};
+use ashling_core::{Clipping, Document, Kind, Refusal, Styled, Unreadable};
 
 use crate::Doc;
 
@@ -266,9 +266,17 @@ fn copied_text_takes_its_formatting_with_it() {
 	let styled = source.doc.styled(0, 11);
 
 	let mut d = Doc::with("\nend");
-	let ops = d
-		.doc
-		.paste(0, 0, "Title\nsome ", vec![], styled, d.now, None);
+	let ops = d.doc.paste(
+		0,
+		0,
+		Clipping {
+			text: "Title\nsome ".into(),
+			styled,
+			..Clipping::default()
+		},
+		d.now,
+		None,
+	);
 	d.log(ops.expect("pasted"));
 	assert_eq!(d.headings(), ["Title"]);
 	assert_eq!(d.styled(), ["slant=italic:some"]);
@@ -283,9 +291,17 @@ fn part_of_a_heading_pasted_in_a_sentence_makes_no_heading() {
 	let mut source = Doc::with("Title");
 	source.format(paragraph(0, "1"));
 	let mut d = Doc::with("a sentence");
-	let ops = d
-		.doc
-		.paste(0, 0, "Title", vec![], source.doc.styled(0, 5), d.now, None);
+	let ops = d.doc.paste(
+		0,
+		0,
+		Clipping {
+			text: "Title".into(),
+			styled: source.doc.styled(0, 5),
+			..Clipping::default()
+		},
+		d.now,
+		None,
+	);
 	d.log(ops.expect("pasted"));
 	assert!(d.headings().is_empty());
 	d.check();
