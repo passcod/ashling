@@ -46,7 +46,8 @@ Where it is pasted, in the same document or another, the same parts of it MUST b
 Where it replaces text, the classifications of what it replaces MUST NOT spread to it.
 Pasted strictly inside a floating classification area, it MUST also become part of that area.
 Outside the editor, it MUST paste as [plain text](../document/document.md#plain-text), or with its paragraphs, lines and formatting in programs that take them.
-Text copied from elsewhere MUST be read as plain text.
+Plain text MUST NOT have any markup for the formatting.
+Text copied from elsewhere MUST be read as plain text, unless it comes with [formatting](formatting.md) the editor knows: then it SHOULD keep its bold, italics, underline, strikethrough, small capitals, headings and scene breaks, and MUST NOT bring any other.
 
 In the document it came from, each part MUST be classified in the layer that classified it.
 Elsewhere, or where that layer isn't in the active branch, it MUST be classified in a floating classification layer with the same label, and where there is none the editor MUST start one.

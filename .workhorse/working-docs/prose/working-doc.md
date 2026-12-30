@@ -56,7 +56,7 @@ The names of properties and their values aren't fixed by the model. The core sto
 
 To start with: bold, italics, underline, strikethrough, small capitals, and serif, sans serif, monospace and handwritten type.
 
-Where a font is part of the work, as when a character or a machine always speaks in its own, setting the font on each passage is the wrong level: changing one's mind means finding them all. The better form is for the author to name a style once ("the ship's voice"), say how it looks for the document, and apply the name. The model holds that already, as a property whose value is the name; the document's style would then say what the name looks like. It is not built yet.
+Where a font is part of the work, as when a character or a machine always speaks in its own, setting the font on each passage is the wrong level: changing one's mind means finding them all. The better form is for the author to name a style once by what it is for ("the ship's voice"), say how it looks for the document, and apply the name. This is a property whose value stands for the name; what the name looks like is defined in the document, apart from the layers.
 
 ## Formatting of paragraphs
 
@@ -76,5 +76,5 @@ How paragraphs are set apart and what scene breaks look like are settings of the
 - [x] **Q2. Which kinds of paragraph.** Headings, and scene breaks as a marker whose look is a matter of style. Quotations later.
 - [x] **Q3. Turning formatting off with its layer.** Should bold made during an editing session belong to that session's layer, as in rule 1, or should formatting be apart from the layers? In the layer.
 - [x] **Q4. Look of paragraphs.** A gap between paragraphs, or an indented first line as in a printed novel? Either, set for each document, with a default for each author. A gap unless they say otherwise.
-- [ ] **Q5. Fonts by name.** Should authors be able to use particular fonts, and which? A font has to come with the document or the editor to look the same everywhere. Goes with named styles.
-- [ ] **Q6. Formatting from elsewhere.** Text pasted from a word processor loses its formatting for now, and there is no export that keeps it other than copying into one. Which formats matter?
+- [x] **Q5. Fonts by name.** Should authors be able to use particular fonts, and which? Better that styles are named by what they mean, and what each looks like is defined for the document.
+- [x] **Q6. Formatting from elsewhere.** Which formats matter? Export of the whole document to Markdown, LaTeX, Word and OpenDocument, as well as plain text, each keeping what it can. Google Docs opens Word's. Copying carries formatting as rich text where that is simple, both ways, and plain text on the clipboard is never Markdown.

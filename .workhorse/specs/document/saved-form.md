@@ -15,11 +15,11 @@ Its name SHOULD end in `.ashling`.
 | --- | --- |
 | `format` | the string `ashling` |
 | `title` | the document's title, or an empty string when it has none |
-| `version` | the number `2`, or `1` when the document has no [formatting](#formatting) and no style of its own |
+| `version` | the number `3`; `2` when the document has no [named styles](#named-styles); or `1` when it has no [formatting](#formatting) and no style of its own either |
 | `document` | the [document](#document) |
 
 A reader MUST refuse a file whose `format` or `version` is anything else.
-A document with formatting or a style MUST NOT be written as version `1`.
+A document MUST NOT be written as a version that lacks something it has.
 A reader MUST ignore fields it doesn't know.
 A reader MUST refuse a file it can't restore in full.
 
@@ -42,6 +42,7 @@ A list or set MUST NOT hold more than 16,777,216 characters.
 | `branches` | every [branch](../overview.md#branch); a branch's number is its place in this array |
 | `active` | the number of the active branch |
 | `style` | an object from each [setting](../editing/formatting.md#document-style) the document has to its value; MAY be left out when empty |
+| `styles` | its [named styles](#named-styles); MAY be left out when empty |
 
 ## Layers
 
@@ -87,6 +88,17 @@ A transformation layer's formatting is an array with an object for each value it
 
 A layer MUST NOT give one character, or one paragraph, two values for a property.
 Characters that no layer shows any more MAY be among those formatted.
+
+## Named styles
+
+Every [named style](../editing/formatting.md#named-styles) ever defined in a document has a number, which is its place in the document's `styles`.
+Text that has it is formatted with that number, in decimal, as the value of the property `style`.
+
+| field | holds |
+| --- | --- |
+| `name` | the style's name |
+| `look` | an object from each property it gives a value to that value |
+| `removed` | true for one the author removed; MAY be left out when false |
 
 ## Edits
 

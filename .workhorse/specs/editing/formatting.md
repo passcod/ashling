@@ -20,8 +20,30 @@ The properties and values the editor offers are these.
 | `strike` | `single` |
 | `caps` | `small` |
 | `font` | `serif`, `sans`, `mono`, `hand` |
+| `style` | the number of a [named style](#named-styles) |
+
+Each but `style` can also be `none`, which is ordinary text whatever a named style says.
 
 The editor MUST keep properties and values it doesn't know, and MUST show the text as it would without them.
+
+## Named styles
+
+The author MUST be able to name a style by what it is for, say how it looks, and give it to any text.
+Its look is a value for any of the [properties of text](#formatting-of-text) but `style`.
+Where text has a named style and a value of its own for the same property, its own MUST win.
+
+A named style belongs to the document and not to a layer; giving it to text is formatting like any other.
+Changing its name or look MUST change it everywhere it is used, and MUST NOT be undone with the document's edits.
+No two named styles of a document can have the same name.
+
+The author MUST be able to make a named style from a selection, which takes its look from the formatting all of the selection has, in place of that formatting.
+
+The author MUST be able to remove a named style.
+Text that has it MUST then show without it.
+Giving a new style the name of a removed one MUST bring that one back, with the new look, wherever it was used.
+
+> [!NOTE]
+> A ship that always speaks in monospaced type is given the style "Ship's voice". Making the ship speak in small capitals is then one change, however often it speaks.
 
 ## Formatting of paragraphs
 
@@ -60,6 +82,7 @@ The author MUST be able to choose other formatting before typing, which applies 
 
 Text [copied](editing.md#copying-and-pasting) in the editor MUST take its formatting with it.
 Where it has none, it MUST be formatted as if typed.
+[Named styles](#named-styles) it has MUST go with it: in a document that has one of the same name, that one is used as it looks there, and otherwise the style is added.
 
 ## Scene breaks
 
