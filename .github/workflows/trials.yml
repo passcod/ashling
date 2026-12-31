@@ -5,18 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  layout:
+  shapes:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: pip install -q onnx huggingface_hub requests numpy && python trials/layout.py
-  clean:
+      - run: pip install -q onnx huggingface_hub transformers jinja2 && python trials/shapes.py
+  swap:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [Qwen/Qwen3-1.7B, Qwen/Qwen3.5-0.8B, Qwen/Qwen3.5-2B, Qwen/Qwen3.5-4B, google/gemma-4-E2B-it]
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q transformers accelerate pillow
-      - run: python trials/clean.py ${{ matrix.model }}
+      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q onnx huggingface_hub safetensors numpy
+      - run: python trials/swap.py Qwen/Qwen3-ASR-1.7B-hf bcd2b5b7f32b480ab5790554cfa8347f246a14f3 /tmp/out --check
