@@ -1,6 +1,6 @@
 use std::{error::Error, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
-use ashling_server::{Accounts, Copilot, Helpers, Sorter, Transcriber};
+use ashling_server::{Accounts, Copilot, Helpers, Sorter, Sources, Transcriber};
 use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand};
 use object_store::{ObjectStore, RetryConfig, aws::AmazonS3Builder, memory::InMemory};
@@ -13,6 +13,7 @@ use webauthn_rs::prelude::{Url, Uuid};
 
 const ELEVENLABS: &str = "https://api.elevenlabs.io";
 const HUGGING_FACE: &str = "https://huggingface.co";
+const GITHUB: &str = "https://github.com";
 
 /// Ashling's server.
 #[derive(Parser)]
@@ -71,12 +72,15 @@ enum Command {
 		#[command(flatten)]
 		storage: Storage,
 	},
-	/// Copy the models that browsers can recognise and tidy speech with to the bucket, about 6.8 GB, except
+	/// Copy the models that browsers can recognise and tidy speech with to the bucket, about 8.4 GB, except
 	/// what is there already.
 	FetchModels {
 		/// Where Hugging Face is, or something standing in for it.
 		#[arg(long, default_value = HUGGING_FACE)]
 		source: Url,
+		/// Where GitHub is, or something standing in for it.
+		#[arg(long, default_value = GITHUB)]
+		github: Url,
 		#[command(flatten)]
 		storage: Storage,
 	},
@@ -171,11 +175,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
 			println!("{}", accounts.invite().await?);
 			Ok(())
 		}
-		Command::FetchModels { source, storage } => {
+		Command::FetchModels {
+			source,
+			github,
+			storage,
+		} => {
 			let accounts = storage
 				.accounts()?
 				.ok_or("no bucket to keep the models in")?;
-			accounts.fetch_models(&source).await
+			let sources = Sources {
+				hugging_face: source,
+				github,
+			};
+			accounts.fetch_models(&sources).await
 		}
 	}
 }

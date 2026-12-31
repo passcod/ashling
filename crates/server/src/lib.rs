@@ -14,6 +14,7 @@ use tower_http::{
 
 pub use accounts::Accounts;
 pub use asides::{Copilot, Passage, Sort, Sorter};
+pub use models::Sources;
 pub use transcripts::Transcriber;
 
 mod accounts;

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use ashling_core::AsideKind;
-use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Transcriber};
+use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Sources, Transcriber};
 use axum::{
 	Router,
 	body::Body,
@@ -979,7 +979,10 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("port");
 	let address = format!("http://{}", listener.local_addr().expect("address"));
 	tokio::spawn(async move { axum::serve(listener, source).await });
-	let source = Url::parse(&address).expect("address");
+	let sources = Sources {
+		hugging_face: Url::parse(&address).expect("address"),
+		github: Url::parse(&address).expect("address"),
+	};
 
 	let server = Server::new();
 	let mut device = Device::new();
@@ -989,13 +992,23 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	let none = device.ask(&server, "GET", "/api/models", json!({})).await;
 	assert_eq!(none.body, json!([]));
 
-	server.accounts.fetch_models(&source).await.expect("models");
+	server
+		.accounts
+		.fetch_models(&sources)
+		.await
+		.expect("models");
 	let first = asked.lock().expect("lock").len();
-	server.accounts.fetch_models(&source).await.expect("models");
+	server
+		.accounts
+		.fetch_models(&sources)
+		.await
+		.expect("models");
 	assert_eq!(asked.lock().expect("lock").len(), first);
+	let released = "/passcod/ashling/releases/download/odesa-1-mini-onnx-1/lm.model.onnx.data";
+	assert!(asked.lock().expect("lock").iter().any(|a| a == released));
 
 	let offered = device.ask(&server, "GET", "/api/models", json!({})).await;
-	assert_eq!(offered.body.as_array().expect("models").len(), 4);
+	assert_eq!(offered.body.as_array().expect("models").len(), 5);
 	let model = &offered.body[0];
 	let folder = format!(
 		"{}/{}",

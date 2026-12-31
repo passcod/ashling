@@ -30,11 +30,25 @@ const BAD_RANGE: Refused = Refused(
 	"The model has no such part.",
 );
 
-/// A model as published on Hugging Face.
+/// Where models are published, or what stands in for it.
+pub struct Sources {
+	pub hugging_face: Url,
+	pub github: Url,
+}
+
+enum Source {
+	/// The repository there. The version is the commit, so that what is published can't change what
+	/// is run.
+	HuggingFace(&'static str),
+	/// The repository there. The version is the tag of a release, which can't have folders: its files
+	/// have a dot in place of each slash.
+	GitHub(&'static str),
+}
+
+/// A model as published.
 struct Published {
 	name: &'static str,
-	repository: &'static str,
-	/// The commit, so that what is published can't change what is run.
+	source: Source,
 	version: &'static str,
 	/// What browsers need of it, and its licence, which has to go wherever they do.
 	files: &'static [&'static str],
@@ -42,31 +56,38 @@ struct Published {
 	licence: Option<&'static str>,
 }
 
-const PUBLISHED: [Published; 4] = [
+const PUBLISHED: [Published; 5] = [
 	Published {
 		name: "qwen3-asr-0.6b",
-		repository: "danyalmalik/Qwen3-ASR-0.6B-ONNX-WebGPU",
+		source: Source::HuggingFace("danyalmalik/Qwen3-ASR-0.6B-ONNX-WebGPU"),
 		version: "c2726734e3517767a0764d7e89703fe24a8f039c",
 		files: QWEN,
 		licence: None,
 	},
 	Published {
 		name: "qwen3-asr-1.7b",
-		repository: "danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU",
+		source: Source::HuggingFace("danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU"),
 		version: "f7ece79fec3493330534cb818f43fbff4b9deb24",
 		files: QWEN,
 		licence: None,
 	},
 	Published {
+		name: "odesa-1-mini",
+		source: Source::GitHub("passcod/ashling"),
+		version: "odesa-1-mini-onnx-1",
+		files: QWEN,
+		licence: None,
+	},
+	Published {
 		name: "cohere-transcribe-2",
-		repository: "danyalmalik/Cohere-Transcribe-2-ONNX-WebGPU",
+		source: Source::HuggingFace("danyalmalik/Cohere-Transcribe-2-ONNX-WebGPU"),
 		version: "7a19d44abc48dff23bbb90e75f784c6ca5c517ab",
 		files: COHERE,
 		licence: None,
 	},
 	Published {
 		name: "gemma-4-e2b",
-		repository: "onnx-community/gemma-4-E2B-it-ONNX",
+		source: Source::HuggingFace("onnx-community/gemma-4-E2B-it-ONNX"),
 		version: "6f21c99d7e18237f8d2ce92aadfdbfeba877f63a",
 		files: GEMMA,
 		licence: Some(include_str!("../../../LICENSE-APACHE")),
@@ -201,13 +222,13 @@ async fn file(
 }
 
 impl Accounts {
-	/// Copies the models that aren't in the storage yet from `source`, which is Hugging Face.
-	pub async fn fetch_models(&self, source: &Url) -> Result<(), Box<dyn Error>> {
+	/// Copies the models that aren't in the storage yet.
+	pub async fn fetch_models(&self, sources: &Sources) -> Result<(), Box<dyn Error>> {
 		let records = &self.0.records;
 		let client = Client::new();
 		for Published {
 			name,
-			repository,
+			source,
 			version,
 			files,
 			licence,
@@ -225,7 +246,17 @@ impl Accounts {
 					writing.finish().await?;
 					continue;
 				}
-				let address = source.join(&format!("/{repository}/resolve/{version}/{file}"))?;
+				let address = match source {
+					Source::HuggingFace(repository) => sources
+						.hugging_face
+						.join(&format!("/{repository}/resolve/{version}/{file}"))?,
+					Source::GitHub(repository) => {
+						let file = file.replace('/', ".");
+						sources
+							.github
+							.join(&format!("/{repository}/releases/download/{version}/{file}"))?
+					}
+				};
 				let response = client.get(address).send().await?.error_for_status()?;
 				let size = response.content_length();
 				info!(
