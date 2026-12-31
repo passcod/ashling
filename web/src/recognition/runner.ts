@@ -121,6 +121,7 @@ export abstract class Runner {
   ): Promise<void>;
 
   private decode(tokens: number[]): string {
+    if (tokens.length === 0) return "";
     return this.tokens.decode(tokens, { skip_special_tokens: true }).trim();
   }
 }
