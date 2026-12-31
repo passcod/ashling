@@ -70,7 +70,8 @@ pub fn sentences(transcript: &str) -> Vec<Range<usize>> {
 		let trails = end.clone().take(2).filter(|&&c| c == '.').count() == 2;
 		// The number of something in a list goes with it.
 		let number = i > first && chars[first..i].iter().all(char::is_ascii_digit);
-		if apart && !trails && !number && end.next().is_some_and(|&c| matches!(c, '.' | '?' | '!')) {
+		if apart && !trails && !number && end.next().is_some_and(|&c| matches!(c, '.' | '?' | '!'))
+		{
 			sentences.push(first..i + 1);
 			start = None;
 		}
@@ -641,6 +642,35 @@ mod tests {
 			.expect_err("nothing of the author's in the active layer");
 		let saved = Document::restore(&doc.save().expect("saved")).expect("restored");
 		assert_eq!(saved.view(), doc.view());
+	}
+
+	// spec: EDT#new-layers
+	#[test]
+	fn a_layer_can_be_renamed_even_if_the_editor_made_it() {
+		let mut doc = dictated("Um, one.");
+		let [transcript, fillers] = doc.stack()[..] else {
+			panic!("two layers");
+		};
+		let labels = |doc: &Document| -> Vec<String> {
+			doc.view().layers.into_iter().map(|l| l.label).collect()
+		};
+		let ops = doc
+			.rename_layer(transcript, Some("Phone".into()))
+			.expect("renamed");
+		assert_eq!(labels(&doc), ["Phone", "Fillers"]);
+		assert_eq!(doc.undo_edit(), Err(Refusal::NothingToUndo));
+		let mut other = dictated("Um, one.");
+		for op in &ops {
+			other.apply(op).expect("followed");
+		}
+		assert_eq!(other, doc);
+		let saved = Document::restore(&doc.save().expect("saved"));
+		assert_eq!(saved.as_ref(), Ok(&doc));
+
+		doc.rename_layer(fillers, None).expect("renamed");
+		assert_ne!(labels(&doc)[1], "Fillers");
+		let nowhere = doc.rename_layer(LayerId(9), None);
+		assert_eq!(nowhere, Err(Refusal::NoSuchLayer));
 	}
 
 	// spec: STK#active-layer

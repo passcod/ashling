@@ -105,6 +105,10 @@ pub enum Op {
 		applied: bool,
 		shown: bool,
 	},
+	Rename {
+		layer: LayerId,
+		name: Option<String>,
+	},
 	Revert {
 		layer: LayerId,
 		area: usize,
@@ -218,6 +222,7 @@ impl Document {
 				applied,
 				shown,
 			} => self.set_state(*layer, *applied, *shown),
+			Op::Rename { layer, name } => self.rename(*layer, name.clone()),
 			Op::Revert { layer, area, at } => self.revert(*layer, *area, *at),
 			Op::Fork => self.fork().map(drop),
 			Op::LeavePreview => self.leave_preview(),
@@ -528,6 +533,15 @@ impl Document {
 			applied,
 			shown,
 		}])
+	}
+
+	/// Gives a layer another name, or without one, the time it was started for a label.
+	pub fn rename_layer(
+		&mut self,
+		layer: LayerId,
+		name: Option<String>,
+	) -> Result<Vec<Op>, Refusal> {
+		self.run(vec![Op::Rename { layer, name }])
 	}
 
 	// spec: REV#reverts

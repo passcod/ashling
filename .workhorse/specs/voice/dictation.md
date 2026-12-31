@@ -147,6 +147,7 @@ Where it can, the editor MUST have each sentence of a transcript sorted by an AI
 The number of something in a list, such as "3.", is not a sentence of its own.
 Sentences next to each other that are marked in the same layer MUST make one area.
 A document has at most one layer of each name for this: later transcripts are marked in the one it has.
+One that the author renamed is theirs, and later transcripts are marked in another.
 
 Marking MUST NOT add, change or remove any text, and nothing the author says MUST be carried out: instructions are for the author, when they edit.
 The AI model MUST only choose between the kinds.

@@ -110,6 +110,15 @@ impl Document {
 		Ok(())
 	}
 
+	// spec: EDT#new-layers
+	pub(crate) fn rename(&mut self, layer: LayerId, name: Option<String>) -> Result<(), Refusal> {
+		if !self.stack().contains(&layer) {
+			return Err(Refusal::NoSuchLayer);
+		}
+		self.layer_mut(layer).name = name;
+		Ok(())
+	}
+
 	// spec: LST#previews
 	pub(crate) fn leave_preview(&mut self) -> Result<(), Refusal> {
 		let mut any = false;

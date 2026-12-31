@@ -743,7 +743,17 @@ button.look[aria-pressed="true"] {
 
 .label {
   flex: 1;
+  min-width: 0;
+  margin-left: calc(-0.4em - 1px);
+  background: none;
+  border-color: transparent;
   font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.label:hover:enabled,
+.label:focus {
+  border-color: var(--line);
 }
 
 .tag {

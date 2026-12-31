@@ -30,6 +30,7 @@ How typed changes group into areas MUST depend only on their positions, not on t
 
 The author MUST be able to start a new layer at any time, choosing its kind and, for a classification layer, whether it is fixed or floating, and optionally naming it.
 A layer started without a name MUST be labelled with the time it was started.
+The author MUST be able to give any layer in the stack another name, or none, including one the editor made; undo MUST NOT act on that.
 The first change typed an hour or more after the last edit to the active layer MUST start a new transformation layer.
 So MUST the first change typed when the active layer is one the editor finished, such as for a [transcript](../voice/dictation.md#putting-a-transcript-in-the-document).
 Reloading the document MUST NOT start a new layer.

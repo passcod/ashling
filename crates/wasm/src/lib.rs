@@ -434,6 +434,16 @@ impl Editor {
 		ops(self.doc.change_state(layer, applied, shown))
 	}
 
+	#[wasm_bindgen(js_name = renameLayer)]
+	pub fn rename_layer(
+		&mut self,
+		layer: Ts<LayerId>,
+		name: Option<String>,
+	) -> Result<Ops, JsValue> {
+		let layer = from_js(&layer)?;
+		ops(self.doc.rename_layer(layer, name))
+	}
+
 	pub fn revert(&mut self, layer: Ts<LayerId>, area: usize, now: f64) -> Result<Ops, JsValue> {
 		let layer = from_js(&layer)?;
 		ops(self.doc.revert_area(layer, area, now as u64))
