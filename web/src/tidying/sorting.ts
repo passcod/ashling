@@ -1,5 +1,7 @@
 import type { AsideKind } from "../pkg/ashling_wasm.js";
 
+declare const process: { env: Record<string, string> };
+const BIG_ONE = process.env.WAY === "big";
 /** How many sentences to ask about at once, and how many to show before and after them. */
 const AT_ONCE = 12;
 const BEFORE = 6;
@@ -34,7 +36,7 @@ const RULES = `This is a transcript of an author dictating a story aloud. Beside
 
 ${KINDS.map(([, about], i) => `${LETTERS[i]}: ${about}`).join("\n")}`;
 
-const EXAMPLE = [
+const SMALL = [
   "The bridge was closed, and Marguerite had to go round.",
   "Is that how you spell it?",
   "M A R G U E R I T E.",
@@ -50,7 +52,7 @@ const EXAMPLE = [
   "The what?",
 ];
 /** Some of those, not in order, with the letters of what they are. */
-const ANSWERS: [number, string][] = [
+const SMALL_ANSWERS: [number, string][] = [
   [1, "B"],
   [0, "A"],
   [2, "E"],
@@ -64,6 +66,8 @@ const ANSWERS: [number, string][] = [
   [11, "A"],
 ];
 
+const EXAMPLE = BIG_ONE ? ["The bridge was closed, and Marguerite had to go round.", "Is that how you spell it?", "M A R G U E R I T E.", "\"You took your time,\" said Oban.", "He could have been there for hours.", "That's too harsh, maybe he just shrugs.", "Why would he be angry with her at all?", "I need to work that out before chapter six.", "Right, where was I.", "\"The bridge is closed.\"", "\"The what?\"", "Close the quotes there.", "He shrugged.", "He shrugged and looked away.", "Had he always been like this?", "She thought about the letter in her pocket.", "In her bag, not her pocket.", "I think it was raining in the last scene, so her coat should be wet.", "Marguerite says this.", "\"I had to come round by the mill.\"", "It was four miles at least.", "Is it four miles? It might be more like six.", "New line.", "Nobody spoke.", "Nobody spoke.", "That works.", "Then the kettle began to sing."] : SMALL;
+const ANSWERS: [number, string][] = BIG_ONE ? [[0, "A"], [1, "B"], [2, "E"], [3, "A"], [4, "A"], [5, "B"], [6, "B"], [7, "B"], [8, "D"], [9, "A"], [10, "A"], [11, "C"], [12, "A"], [13, "F"], [14, "A"], [15, "A"], [16, "F"], [17, "B"], [18, "D"], [19, "A"], [20, "A"], [21, "B"], [22, "C"], [23, "A"], [24, "G"], [25, "B"], [26, "A"]] : SMALL_ANSWERS;
 /**
  * How much likelier a note is right after another, as they come in runs, and how much likelier the
  * story is than it seems.
@@ -73,6 +77,7 @@ const STORY = -1;
 
 /** The likeliest kinds of sentences in a row, by the scores of each kind for each of them. */
 export function likeliestRun(scores: number[][]): (AsideKind | undefined)[] {
+  console.log("RAW " + JSON.stringify(scores));
   let best = KINDS.map((_, kind) => ({ total: 0, path: [kind] }));
   for (const [i, each] of scores.entries()) {
     best = KINDS.map(([name], kind) => {

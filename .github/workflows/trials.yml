@@ -7,6 +7,11 @@ permissions:
 jobs:
   tidy:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        way: [small, big]
+    env:
+      WAY: ${{ matrix.way }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7
