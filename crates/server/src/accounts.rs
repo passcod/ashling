@@ -30,7 +30,7 @@ use webauthn_rs_proto::ResidentKeyRequirement;
 use crate::{
 	Helpers, asides,
 	documents::{self, Shelves},
-	recordings,
+	models, recordings,
 	records::{Account, Invite, KeptPasskey, KeptSession, Records, hash, now},
 	transcripts, upkeep,
 };
@@ -171,6 +171,7 @@ impl Accounts {
 			.layer(DefaultBodyLimit::max(64 * 1024))
 			.merge(documents::routes())
 			.merge(upkeep::routes())
+			.merge(models::routes())
 			.merge(recordings::routes())
 			.merge(transcripts::routes(helpers.transcriber))
 			.merge(asides::routes(helpers.sorter))

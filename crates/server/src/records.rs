@@ -11,8 +11,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use data_encoding::HEXLOWER;
 use futures_util::TryStreamExt as _;
 use object_store::{
-	Error, GetResult, ObjectStore, ObjectStoreExt as _, PutMode, PutOptions, UpdateVersion,
-	WriteMultipart, path::Path,
+	Error, GetOptions, GetRange, GetResult, ObjectStore, ObjectStoreExt as _, PutMode, PutOptions,
+	UpdateVersion, WriteMultipart, path::Path,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
@@ -344,6 +344,45 @@ impl Records {
 		Ok(())
 	}
 
+	/// The size of each file there is of a version of a model.
+	pub async fn model(&self, name: &str, version: &str) -> Result<HashMap<String, u64>, Error> {
+		let folder = Path::from_iter(["models", name, version]);
+		let mut found = self.0.list(Some(&folder));
+		let mut files = HashMap::new();
+		while let Some(object) = found.try_next().await? {
+			let parts: Vec<_> = object.location.parts().skip(3).collect();
+			let parts: Vec<_> = parts.iter().map(AsRef::as_ref).collect();
+			files.insert(parts.join("/"), object.size);
+		}
+		Ok(files)
+	}
+
+	/// What is in a file of a model, from some way into it.
+	pub async fn model_file(
+		&self,
+		name: &str,
+		version: &str,
+		file: &str,
+		from: u64,
+	) -> Result<GetResult, Error> {
+		let options = GetOptions {
+			range: (from > 0).then_some(GetRange::Offset(from)),
+			..GetOptions::default()
+		};
+		let path = model_path(name, version, file);
+		self.0.get_opts(&path, options).await
+	}
+
+	pub async fn write_model_file(
+		&self,
+		name: &str,
+		version: &str,
+		file: &str,
+	) -> Result<WriteMultipart, Error> {
+		let path = model_path(name, version, file);
+		Ok(WriteMultipart::new(self.0.put_multipart(&path).await?))
+	}
+
 	/// Every document there is.
 	pub async fn all_documents(&self) -> Result<BTreeMap<Place, Listed>, Error> {
 		let folder = Path::from("documents");
@@ -498,6 +537,11 @@ fn recording_path(account: Uuid, id: Uuid, piece: Piece) -> Path {
 		Piece::Removed => "removed",
 	};
 	Path::from_iter(["recordings", &account, &id, piece])
+}
+
+// spec: DIC#recognition-in-the-browser
+fn model_path(name: &str, version: &str, file: &str) -> Path {
+	Path::from_iter(["models", name, version].into_iter().chain(file.split('/')))
 }
 
 fn invite_path(hash: &str) -> Path {

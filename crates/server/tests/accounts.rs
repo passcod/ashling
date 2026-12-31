@@ -942,6 +942,96 @@ async fn recordings_are_kept_until_deleted_and_only_for_their_account() {
 	assert_eq!(again, StatusCode::GONE);
 }
 
+async fn model_file(
+	server: &Server,
+	device: &Device,
+	path: &str,
+	range: Option<&str>,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+	let mut request = Request::get(format!("/api/models/{path}"))
+		.header(header::ACCEPT_ENCODING, "gzip")
+		.header(header::COOKIE, device.cookie.as_deref().unwrap_or("none=0"));
+	if let Some(range) = range {
+		request = request.header(header::RANGE, range);
+	}
+	let request = request.body(Body::empty()).expect("request");
+	let answer = server
+		.routes
+		.clone()
+		.oneshot(request)
+		.await
+		.expect("answer");
+	let (status, headers) = (answer.status(), answer.headers().clone());
+	let body = answer.into_body().collect().await.expect("body");
+	(status, headers, body.to_bytes().to_vec())
+}
+
+// spec: DIC#recognition-in-the-browser
+#[tokio::test]
+async fn models_are_fetched_once_and_given_to_those_signed_in() {
+	let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+	let asks = asked.clone();
+	let source = Router::new().fallback(async move |address: axum::http::Uri| {
+		asks.lock().expect("lock").push(address.path().to_owned());
+		// So that it would be compressed if anything was.
+		address.path().repeat(100)
+	});
+	let listener = TcpListener::bind("127.0.0.1:0").await.expect("port");
+	let address = format!("http://{}", listener.local_addr().expect("address"));
+	tokio::spawn(async move { axum::serve(listener, source).await });
+	let source = Url::parse(&address).expect("address");
+
+	let server = Server::new();
+	let mut device = Device::new();
+	let refused = device.ask(&server, "GET", "/api/models", json!({})).await;
+	assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+	device.create(&server, &server.code().await).await;
+	let none = device.ask(&server, "GET", "/api/models", json!({})).await;
+	assert_eq!(none.body, json!([]));
+
+	server.accounts.fetch_models(&source).await.expect("models");
+	let first = asked.lock().expect("lock").len();
+	server.accounts.fetch_models(&source).await.expect("models");
+	assert_eq!(asked.lock().expect("lock").len(), first);
+
+	let offered = device.ask(&server, "GET", "/api/models", json!({})).await;
+	assert_eq!(offered.body.as_array().expect("models").len(), 2);
+	let model = &offered.body[0];
+	let folder = format!(
+		"{}/{}",
+		model["name"].as_str().expect("name"),
+		model["version"].as_str().expect("version")
+	);
+	let path = format!("{folder}/lm/model.onnx.data");
+	let (status, headers, whole) = model_file(&server, &device, &path, None).await;
+	assert_eq!(status, StatusCode::OK);
+	assert_eq!(headers[header::CONTENT_LENGTH], whole.len().to_string());
+	assert!(whole.ends_with(b"/lm/model.onnx.data"));
+	let files = model["files"].as_array().expect("files");
+	assert!(files.contains(&json!({ "name": "lm/model.onnx.data", "size": whole.len() })));
+
+	let (status, headers, rest) = model_file(&server, &device, &path, Some("bytes=10-")).await;
+	assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+	assert_eq!(rest, whole[10..]);
+	let range = format!("bytes 10-{}/{}", whole.len() - 1, whole.len());
+	assert_eq!(headers[header::CONTENT_RANGE], range);
+	let beyond = format!("bytes={}-", whole.len());
+	let (status, ..) = model_file(&server, &device, &path, Some(&beyond)).await;
+	assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
+
+	for other in [
+		format!("{folder}/README.md"),
+		format!("{folder}/..%2F..%2F..%2Faccounts"),
+		"qwen3-asr-0.6b/other/LICENSE".to_owned(),
+	] {
+		let (status, ..) = model_file(&server, &device, &other, None).await;
+		assert_eq!(status, StatusCode::NOT_FOUND, "{other}");
+	}
+	let nobody = Device::new();
+	let (status, ..) = model_file(&server, &nobody, &path, None).await;
+	assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
 /// Takes any sentence with a question mark for a note, and fails when it sees the word "fail".
 struct Asking;
 

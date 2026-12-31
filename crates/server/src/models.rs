@@ -1,0 +1,200 @@
+//! Keeping the models that browsers can recognise speech with, so that they come from here.
+
+use std::error::Error;
+
+use axum::{
+	Json, Router,
+	body::Body,
+	extract::{Path, State},
+	http::{HeaderMap, StatusCode, header},
+	response::{IntoResponse, Response},
+	routing::get,
+};
+use axum_extra::extract::CookieJar;
+use futures_util::StreamExt as _;
+use reqwest::Client;
+use serde::Serialize;
+use tracing::info;
+use webauthn_rs::prelude::Url;
+
+use crate::accounts::{Accounts, Refused};
+
+/// How many pieces of a file can be on their way to the storage. Each takes 5 MB of memory.
+const AT_ONCE: usize = 2;
+
+const MISSING: Refused = Refused(StatusCode::NOT_FOUND, "The server doesn't have that model.");
+const BAD_RANGE: Refused = Refused(
+	StatusCode::RANGE_NOT_SATISFIABLE,
+	"The model has no such part.",
+);
+
+/// A model as published on Hugging Face.
+struct Published {
+	name: &'static str,
+	repository: &'static str,
+	/// The commit, so that what is published can't change what is run.
+	version: &'static str,
+}
+
+const PUBLISHED: [Published; 2] = [
+	Published {
+		name: "qwen3-asr-0.6b",
+		repository: "danyalmalik/Qwen3-ASR-0.6B-ONNX-WebGPU",
+		version: "c2726734e3517767a0764d7e89703fe24a8f039c",
+	},
+	Published {
+		name: "qwen3-asr-1.7b",
+		repository: "danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU",
+		version: "f7ece79fec3493330534cb818f43fbff4b9deb24",
+	},
+];
+
+/// What browsers need of each, and its licence, which has to go wherever they do.
+const FILES: [&str; 8] = [
+	"LICENSE",
+	"tokenizer_config.json",
+	"tokenizer.json",
+	"lm/genai_config.json",
+	"lm/model.onnx",
+	"embed.onnx",
+	"audio.onnx",
+	"lm/model.onnx.data",
+];
+
+#[derive(Serialize)]
+struct Offered {
+	name: &'static str,
+	version: &'static str,
+	files: Vec<Kept>,
+}
+
+#[derive(Serialize)]
+struct Kept {
+	name: &'static str,
+	size: u64,
+}
+
+// spec: DIC#recognition-in-the-browser
+pub(crate) fn routes() -> Router<Accounts> {
+	Router::new()
+		.route("/models", get(list))
+		.route("/models/{name}/{version}/{*file}", get(file))
+}
+
+/// The models that the storage has all the files of.
+async fn list(
+	State(accounts): State<Accounts>,
+	jar: CookieJar,
+) -> Result<Json<Vec<Offered>>, Refused> {
+	accounts.signed_in(&jar).await?;
+	let mut offered = Vec::new();
+	for &Published { name, version, .. } in &PUBLISHED {
+		let sizes = accounts.0.records.model(name, version).await?;
+		let files = FILES.map(|file| {
+			let size = *sizes.get(file)?;
+			Some(Kept { name: file, size })
+		});
+		if let Some(files) = files.into_iter().collect() {
+			offered.push(Offered {
+				name,
+				version,
+				files,
+			});
+		}
+	}
+	Ok(Json(offered))
+}
+
+async fn file(
+	State(accounts): State<Accounts>,
+	jar: CookieJar,
+	Path((name, version, file)): Path<(String, String, String)>,
+	headers: HeaderMap,
+) -> Result<Response, Refused> {
+	accounts.signed_in(&jar).await?;
+	// Nothing else in the storage can be asked for.
+	let known = PUBLISHED
+		.iter()
+		.any(|model| model.name == name && model.version == version);
+	if !known || !FILES.contains(&file.as_str()) {
+		return Err(MISSING);
+	}
+	let from = headers
+		.get(header::RANGE)
+		.and_then(|range| range.to_str().ok()?.strip_prefix("bytes="))
+		.and_then(|range| range.strip_suffix('-')?.parse().ok())
+		.unwrap_or(0);
+	let records = &accounts.0.records;
+	let sizes = records.model(&name, &version).await?;
+	let size = *sizes.get(file.as_str()).ok_or(MISSING)?;
+	if from > 0 && from >= size {
+		return Err(BAD_RANGE);
+	}
+	let found = records.model_file(&name, &version, &file, from).await?;
+	let headers = [
+		(header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+		(header::CONTENT_LENGTH, (size - from).to_string()),
+		(header::ACCEPT_RANGES, "bytes".to_owned()),
+		// Weights hardly get any smaller, and take a long time not to.
+		(header::CONTENT_ENCODING, "identity".to_owned()),
+		// The browser keeps them itself.
+		(header::CACHE_CONTROL, "no-store".to_owned()),
+	];
+	let body = Body::from_stream(found.into_stream());
+	if from == 0 {
+		return Ok((headers, body).into_response());
+	}
+	let range = format!("bytes {from}-{}/{size}", size - 1);
+	let headers = (headers, [(header::CONTENT_RANGE, range)]);
+	Ok((StatusCode::PARTIAL_CONTENT, headers, body).into_response())
+}
+
+impl Accounts {
+	/// Copies the models that aren't in the storage yet from `source`, which is Hugging Face.
+	pub async fn fetch_models(&self, source: &Url) -> Result<(), Box<dyn Error>> {
+		let records = &self.0.records;
+		let client = Client::new();
+		for Published {
+			name,
+			repository,
+			version,
+		} in PUBLISHED
+		{
+			let kept = records.model(name, version).await?;
+			for file in FILES {
+				if kept.contains_key(file) {
+					info!("{name} has {file} already");
+					continue;
+				}
+				let address = source.join(&format!("/{repository}/resolve/{version}/{file}"))?;
+				let response = client.get(address).send().await?.error_for_status()?;
+				let size = response.content_length();
+				info!(
+					"fetching {file} of {name}, {} MB",
+					size.unwrap_or_default() / 1_000_000
+				);
+				let mut writing = records.write_model_file(name, version, file).await?;
+				let mut arrived = 0;
+				let mut body = response.bytes_stream();
+				while let Some(bytes) = body.next().await {
+					let bytes = match bytes {
+						Ok(bytes) => bytes,
+						Err(error) => {
+							writing.abort().await?;
+							return Err(error.into());
+						}
+					};
+					arrived += bytes.len() as u64;
+					writing.put(bytes);
+					writing.wait_for_capacity(AT_ONCE).await?;
+				}
+				if size.is_some_and(|size| size != arrived) {
+					writing.abort().await?;
+					return Err(format!("{file} of {name} didn't arrive in full").into());
+				}
+				writing.finish().await?;
+			}
+		}
+		Ok(())
+	}
+}

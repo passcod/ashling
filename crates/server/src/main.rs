@@ -12,6 +12,7 @@ use tracing::info;
 use webauthn_rs::prelude::{Url, Uuid};
 
 const ELEVENLABS: &str = "https://api.elevenlabs.io";
+const HUGGING_FACE: &str = "https://huggingface.co";
 
 /// Ashling's server.
 #[derive(Parser)]
@@ -67,6 +68,15 @@ enum Command {
 	},
 	/// Make an invite, and print the link to give someone.
 	Invite {
+		#[command(flatten)]
+		storage: Storage,
+	},
+	/// Copy the models that browsers can recognise speech with to the bucket, about 2.2 GB, except
+	/// what is there already.
+	FetchModels {
+		/// Where Hugging Face is, or something standing in for it.
+		#[arg(long, default_value = HUGGING_FACE)]
+		source: Url,
 		#[command(flatten)]
 		storage: Storage,
 	},
@@ -160,6 +170,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 				.ok_or("no bucket to keep the invite in")?;
 			println!("{}", accounts.invite().await?);
 			Ok(())
+		}
+		Command::FetchModels { source, storage } => {
+			let accounts = storage
+				.accounts()?
+				.ok_or("no bucket to keep the models in")?;
+			accounts.fetch_models(&source).await
 		}
 	}
 }

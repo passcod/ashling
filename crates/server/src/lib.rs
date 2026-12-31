@@ -21,6 +21,7 @@ mod asides;
 mod desks;
 mod documents;
 mod live;
+mod models;
 mod recordings;
 mod records;
 mod transcripts;
