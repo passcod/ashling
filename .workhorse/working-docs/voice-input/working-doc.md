@@ -143,7 +143,7 @@ Left for later: speaking into the phone while writing on the computer. Only one 
 ## Recognition on the author's own device
 
 An experiment, for finding out whether a model that runs in the browser is good enough.
-It has Qwen3-ASR in two sizes, and Cohere Transcribe 2, all open (Apache 2.0), and lets the author mix them with ElevenLabs.
+It has Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2, all open (Apache 2.0), and lets the author mix them with ElevenLabs.
 
 | Model | To download | Word errors on 73 clips of LibriSpeech, in Chrome, as published |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ It has Qwen3-ASR in two sizes, and Cohere Transcribe 2, all open (Apache 2.0), a
 - They end whatever they hear in a full stop, so the preview can't say whether a sentence has ended. Passages then end at pauses twice as long.
 - They give no times or probabilities for words.
 - Cohere's can be asked to leave in fillers and repeats, and is. It can't be told which names to expect.
-- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: that works on a short clip, and isn't offered yet. Ishiki's are 13 and 34 billion parameters.
+- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: the result is published as a [release](https://github.com/passcod/ashling/releases/tag/odesa-1-mini-onnx-1), and is there to choose, but was only tried on a short clip. Ishiki's are 13 and 34 billion parameters.
 
 On the author's recording, compared with ElevenLabs once fillers are left out of both:
 
@@ -172,7 +172,7 @@ On the author's recording, compared with ElevenLabs once fillers are left out of
 - ElevenLabs isn't always right either: without being told, it wrote "Garding" for Gaoling.
 - They need a browser with a graphics processor it can use for this, with 16-bit floats.
 
-A second model can tidy what the first heard: Gemma 4 E2B (Apache 2.0, 3.2 GB to download, half of it a table that stays on the disk).
+A second model can tidy what the first heard: Gemma 4 E2B (Apache 2.0, 3.1 GB to download, half of it a table that stays on the disk).
 It never writes freely.
 For each piece of the text it gets to pick between the changes that are allowed there, by how likely it finds them, so that a word that isn't one of the names to expect can't change.
 That keeps to what the [design notes](../../../docs/design-notes.md) say of nothing being written by AI.
