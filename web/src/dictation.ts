@@ -240,7 +240,12 @@ export function createDictation(page: Page) {
   };
 
   /** Puts in whatever of a transcript isn't in the text yet, or all of it again. */
-  const putIn = async (id: string, again: boolean): Promise<void> => {
+  const putIn = async (
+    id: string,
+    again: boolean,
+    /** Called right before it's in the text. */
+    ready = () => {},
+  ): Promise<void> => {
     const { transcript = "", placed, put } = await know(id);
     const letters = [...transcript];
     const from = placed && !again ? (put ?? letters.length) : 0;
@@ -249,6 +254,7 @@ export function createDictation(page: Page) {
     const tidied = await tidy(rest);
     // It's with the recording, for the next time.
     if (left) return;
+    ready();
     const editor = page.editor();
     const at = editor?.held(id) ?? editor?.cursor() ?? 0;
     const refusal = page.insert(at, rest, tidied, again ? undefined : layers.get(id));
@@ -335,9 +341,18 @@ export function createDictation(page: Page) {
         // oxlint-disable-next-line no-await-in-loop -- in the order they were said
         await hear(id, part.spoken ? part.sound : undefined, part.last ? undefined : part.through);
         now.parts.shift();
-        now.listener?.done();
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await putIn(id, false);
+        let shown = true;
+        // What was heard of it stays in sight until then.
+        const ready = () => {
+          if (shown) now.listener?.done();
+          shown = false;
+        };
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await putIn(id, false, ready);
+        } finally {
+          ready();
+        }
         setMessage((m) => (m?.startsWith(NOT_YET) ? undefined : m));
       }
     } catch (error) {

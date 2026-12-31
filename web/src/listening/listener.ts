@@ -104,9 +104,10 @@ export class Listener {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    this.live?.stop();
     this.latestAt = Date.now();
+    // What it heard has to stay in sight until the last part is written.
     this.end(this.passages.end(), true);
+    this.live?.stop();
     void this.context.close();
   }
 

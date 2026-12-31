@@ -65,7 +65,7 @@ It is a preview, which can be wrong or missing: it MUST NOT be part of the docum
 
 The recording is split into passages.
 A passage SHOULD end at a pause between sentences, and the pause needed SHOULD be shorter the longer the passage is.
-Each passage MUST be [transcribed](#transcription) on its own once it ends, and the transcript MUST go [in the document](#putting-a-transcript-in-the-document) in place of its preview.
+Each passage MUST be [transcribed](#transcription) on its own once it ends, and the transcript MUST go [in the document](#putting-a-transcript-in-the-document) in place of its preview, which MUST stay in sight until then, also once recording has stopped.
 What is left when recording stops is the last passage.
 No part of a recording MUST be missing from the passages, or in two of them.
 
