@@ -308,6 +308,13 @@ proptest! {
 				prop_assert!(!s.paragraph || s.from == 0 || shown[s.from - 1] == '\n');
 			}
 
+			// spec: LYR#merging-within-a-layer
+			for layer in &view.layers {
+				let mut marks: Vec<_> = view.marks.iter().filter(|m| m.layer == layer.id && m.from < m.to).collect();
+				marks.sort_by_key(|m| m.from);
+				prop_assert!(marks.windows(2).all(|m| m[0].to <= m[1].from), "areas overlap: {:?}", marks);
+			}
+
 			// spec: STK#computability
 			if view.editable {
 				prop_assert!(view.hidden.is_empty(), "every branch is wholly computable");

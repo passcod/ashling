@@ -140,6 +140,7 @@ mod tests {
 	use proptest::prelude::*;
 
 	use super::*;
+	use crate::{Aside, AsideKind};
 
 	const SAID: &str = "So, um, the harbour. The harbour is cold. And, uh, the dog.";
 
@@ -210,6 +211,26 @@ mod tests {
 		let mut doc = dictated();
 		assert_eq!(doc.rework(SAID, "Else.", "No.", 2), Err(Refusal::Changed));
 		assert_eq!(doc.rework(SAID, &was, &was, 2), Ok(Vec::new()));
+	}
+
+	// spec: LYR#merging-within-a-layer
+	#[test]
+	fn what_replaces_two_asides_is_neither() {
+		let said = "One. Two.";
+		let mut doc = Document::new();
+		doc.dictate(0, said, None, None, 1).expect("dictated");
+		let note = |from, to| Aside {
+			from,
+			to,
+			kind: AsideKind::Note,
+		};
+		doc.mark_asides(said, &[note(0, 3), note(5, 9)], 1)
+			.expect("marked");
+		doc.rework(said, said, "Else", 2).expect("reworked");
+		assert_eq!(doc.view().text, "Else");
+		let layers = doc.view().layers;
+		let notes = layers.iter().find(|l| l.label == "Notes");
+		assert!(notes.expect("a layer").areas.is_empty());
 	}
 
 	proptest! {

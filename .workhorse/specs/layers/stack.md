@@ -30,6 +30,7 @@ A classification layer is either fixed or floating, as chosen when it is created
 A fixed classification layer MUST keep its position in the stack as layers are added above it.
 A floating classification layer MUST stay above every layer that is not floating, as layers are added beneath it.
 A floating classification area MUST mark whatever text lies between its bounds in the text the layers beneath it produce.
+A floating classification area that marks nothing, as what it marked isn't in that text for now, MUST NOT take in text typed or put in there.
 A floating classification area MUST NOT count as [overlapping](#overlap) anything below it.
 
 > [!NOTE]

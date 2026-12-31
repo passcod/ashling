@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d845b498a274cc115258910829af2938a7b4328f500cdaacdc92f183c8168d56 # shrinks to actions = [Paste { at: 0, del: 0, text: " aa \n", classified: (0, 4), label: "M", styled: None }, Paste { at: 0, del: 0, text: "\n", classified: (0, 0), label: "M", styled: None }, Revert { layer: 0, area: 1 }, NewLayer { kind: Transformation, floating: false }, Unclassify { at: 415308546967272421, len: 0, layer: 3080410451942679956 }, Declare { at: 5012784272969744593, len: 2, output: None, floating: true }, Undo]

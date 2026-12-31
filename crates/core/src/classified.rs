@@ -420,6 +420,59 @@ mod tests {
 		}
 	}
 
+	// spec: STK#floating-classification-layers
+	#[test]
+	fn an_area_whose_text_is_gone_takes_in_nothing() {
+		// The notes are on text that a later layer put in, which is then reverted.
+		let mut doc = written("One. Three.");
+		doc.start_layer(Kind::Transformation, false, None, 1)
+			.expect("started");
+		let layer = doc.active_layer().expect("active");
+		doc.type_change(5, 5, "Two. Four. ", 1, None)
+			.expect("typed");
+		let notes = cover(&mut doc, Some("Notes"), 5, 9);
+		doc.declare_area(10, 15, Some(notes), None, 1)
+			.expect("declared");
+		doc.start_layer(Kind::Transformation, false, None, 2)
+			.expect("started");
+		doc.revert_area(layer, 0, 2).expect("reverted");
+		assert_eq!(doc.view().text, "One. Three.");
+		is(&areas(&doc), &[("Notes", &[])]);
+
+		let reverted = doc.clone();
+		for (from, to) in [(5, 5), (0, 11), (4, 6)] {
+			doc = reverted.clone();
+			doc.type_change(from, to, "New", 3, None).expect("typed");
+			is(&areas(&doc), &[("Notes", &[])]);
+			doc.undo_edit().expect("undone");
+			doc.undo_edit().expect("undone");
+			assert_eq!(doc.view().text, "One. Two. Four. Three.");
+			is(&areas(&doc), &[("Notes", &["Two.", "Four."])]);
+		}
+	}
+
+	// spec: LYR#merging-within-a-layer
+	#[test]
+	fn new_text_goes_in_one_area_of_a_layer_at_most() {
+		// The cursor is on the inner side of the first note, but the second is typed over.
+		let mut doc = written("One. Two. Three.");
+		let notes = cover(&mut doc, Some("Notes"), 0, 4);
+		doc.declare_area(5, 9, Some(notes), None, 1)
+			.expect("declared");
+		doc.type_change(4, 5, "", 1, None).expect("removed");
+		doc.type_change(4, 8, "New", 1, Some(Side::Before))
+			.expect("typed");
+		is(&areas(&doc), &[("Notes", &["One.", "New"])]);
+
+		let mut doc = written("One. Two. Three.");
+		let notes = cover(&mut doc, Some("Notes"), 0, 4);
+		doc.declare_area(5, 9, Some(notes), None, 1)
+			.expect("declared");
+		doc.declare_area(0, 9, None, Some("New"), 1)
+			.expect("declared");
+		is(&areas(&doc), &[("Notes", &[])]);
+	}
+
 	// spec: EDT#unclassifying
 	#[test]
 	fn a_fixed_layer_can_be_unclassified_while_it_is_active() {

@@ -39,7 +39,11 @@ pub(crate) enum Joins {
 enum Want {
 	Keep,
 	Inside,
-	Outside { start: bool },
+	Outside {
+		start: bool,
+	},
+	/// Outside, whichever of what it covers there might be again is on either side.
+	Around,
 	Remove,
 }
 
@@ -199,7 +203,7 @@ impl Document {
 		if !self.layer(layer).finished {
 			return Err(Refusal::NotActive);
 		}
-		self.replace_in(layer, from, to, text, at, None, Joins::Any, false)
+		self.replace_in(layer, from, to, text, at, None, Joins::Whole, false)
 	}
 
 	#[expect(
@@ -304,9 +308,13 @@ impl Document {
 		let k = created.len();
 		let mut changes: Vec<FloatingChange> = Vec::new();
 		let mut gone: Vec<(LayerId, usize)> = Vec::new();
+		let mut split: Vec<(LayerId, Bounds)> = Vec::new();
 		for f in before {
 			let overlaps = from < f.to && to > f.from;
-			let want = if overlaps {
+			// spec: STK#floating-classification-layers
+			let want = if k > 0 && f.from == f.to {
+				Want::Around
+			} else if overlaps {
 				let all = f.from >= from && f.to <= to;
 				let whole = f.from <= from && f.to >= to;
 				let apart = match joins {
@@ -323,17 +331,17 @@ impl Document {
 					_ if apart && f.to <= to => Want::Outside { start: false },
 					_ => Want::Inside,
 				}
-			} else if k == 0 || f.from == f.to {
+			} else if k == 0 {
 				Want::Keep
 			// spec: EDT#cursor-at-a-floating-boundary
 			} else if to == f.from {
-				if f.shown && side == Some(Side::After) {
+				if f.shown && from == to && side == Some(Side::After) {
 					Want::Inside
 				} else {
 					Want::Outside { start: true }
 				}
 			} else if from == f.to {
-				if f.shown && side == Some(Side::Before) {
+				if f.shown && from == to && side == Some(Side::Before) {
 					Want::Inside
 				} else {
 					Want::Outside { start: false }
@@ -382,6 +390,11 @@ impl Document {
 				Want::Inside if e < slot => b.end = created[k - 1],
 				Want::Outside { start: true } if inside => b.start = self.atoms.at(slot + k),
 				Want::Outside { start: false } if inside => b.end = self.atoms.at(slot - 1),
+				Want::Around if inside => {
+					let start = self.atoms.at(slot + k);
+					split.push((f.layer, Bounds { start, ..*b }));
+					b.end = self.atoms.at(slot - 1);
+				}
 				_ => {}
 			}
 		}
@@ -391,6 +404,9 @@ impl Document {
 				k += 1;
 				!gone.contains(&(change.layer, k - 1))
 			});
+			let split = split.iter().filter(|(layer, _)| *layer == change.layer);
+			change.after.extend(split.map(|(_, bounds)| *bounds));
+			change.after.sort_by_key(|b| self.atoms.index(b.start));
 			let Content::Floating { areas } = &mut self.layer_mut(change.layer).content else {
 				unreachable!("floating layer")
 			};
@@ -435,7 +451,7 @@ impl Document {
 			Content::Transformation { .. } => {
 				drop(ctx);
 				let output = output.ok_or(Refusal::WrongKind)?;
-				self.replace(from, to, output, at, None)
+				self.overwrite(from, to, output, at, None)
 			}
 			Content::Fixed { marked } => {
 				if output.is_some() {
