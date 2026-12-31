@@ -155,7 +155,7 @@ It has Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2, all open (
 - They end whatever they hear in a full stop, so the preview can't say whether a sentence has ended. Passages then end at pauses twice as long.
 - They give no times or probabilities for words.
 - Cohere's can be asked to leave in fillers and repeats, and is. It can't be told which names to expect.
-- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: the result is published as a [release](https://github.com/passcod/ashling/releases/tag/odesa-1-mini-onnx-1), and is there to choose, but was only tried on a short clip. Ishiki's are 13 and 34 billion parameters.
+- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: the result is published as a [release](https://github.com/passcod/ashling/releases/tag/odesa-1-mini-onnx-1), and is there to choose. Ishiki's are 13 and 34 billion parameters.
 
 On the author's recording, compared with ElevenLabs once fillers are left out of both:
 
@@ -164,10 +164,14 @@ On the author's recording, compared with ElevenLabs once fillers are left out of
 | Qwen3-ASR 0.6B | 11.5% | 16 | 2 | 67 s |
 | Qwen3-ASR 1.7B | 7.7% | 0 | 3 | 73 s, in another run |
 | Qwen3-ASR 1.7B, told seven names | 6.6% | 0 | 0 | 73 s |
+| Odesa 1 Mini, told the same names | 7.4% | 0 | 0 | 80 s |
 | Cohere Transcribe 2 | 3.3% | 44 | 0 | 83 s |
 
 - Cohere's is good enough for the text. What it gets wrong is mostly names, and it writes no quotation marks. It also kept up as a preview, on a paragraph read aloud with every figure right.
 - Qwen's isn't good enough for the text, but may be for the preview. The larger one gave plausible wrong words, such as "sortilege" for "subterfuge".
+- Odesa's is no better than the Qwen it was made from, for this voice.
+- Given nothing but quiet, Qwen's and Odesa's repeat the names they were told to expect, all of them and in order. Cutting a long recording where it's quietest can leave such a piece at its end. So pieces without speech are skipped, the quiet around speech is left out, and a list that comes back anyway is taken out.
+- Taking noise out of the sound first isn't worth trying: [a study of four current models](https://arxiv.org/abs/2512.17562) found that it made all of them worse, in noise and without.
 - Naming seven names helped the larger Qwen with some of them (Gaoling, Ba Sing Se, Li and most of Meng), but not every time.
 - ElevenLabs isn't always right either: without being told, it wrote "Garding" for Gaoling.
 - They need a browser with a graphics processor it can use for this, with 16-bit floats.
