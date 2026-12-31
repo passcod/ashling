@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { type Choices, needed, recall, remember } from "./choices.js";
-import { type Model, PARTS, type Progress, type Transcribed, sizeOf } from "./models.js";
+import { type Model, type Progress, type Transcribed, sizeOf } from "./models.js";
 import { available, clear, keep, load, transcribe } from "./recogniser.js";
 
 export type Recognition = ReturnType<typeof createRecognition>;
@@ -54,7 +54,7 @@ export function createRecognition(names: () => string) {
             bytes < size ? `Downloaded ${megabytes(bytes)} of ${megabytes(size)}` : "Loading…",
           );
         },
-        (part) => say(name, `Loading, part ${part} of ${PARTS}`),
+        (part, parts) => say(name, `Loading, part ${part} of ${parts}`),
       );
     } catch (error) {
       say(name, why(error));

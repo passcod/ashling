@@ -1,9 +1,5 @@
 import { RATE } from "../listening/sound.js";
 
-/** The most sound to recognise at once, in seconds. More takes too much memory. */
-const MOST = 40;
-/** How far back from there to look for somewhere quiet, in seconds. */
-const LOOK = 15;
 /** How long that has to be quiet for, in seconds. */
 const QUIET = 0.2;
 
@@ -19,12 +15,16 @@ export function quietest(sound: Int16Array, from: number, to: number): number {
   return best;
 }
 
-/** Sound in pieces short enough to recognise, cut where it's quiet. */
-export function pieces(sound: Int16Array<ArrayBuffer>): Int16Array<ArrayBuffer>[] {
+/** Sound in pieces of at most `most` seconds, cut where it's quiet in the last `look` of those. */
+export function pieces(
+  sound: Int16Array<ArrayBuffer>,
+  most: number,
+  look: number,
+): Int16Array<ArrayBuffer>[] {
   const cut = [];
   let from = 0;
-  while (sound.length - from > MOST * RATE) {
-    const to = quietest(sound, from + (MOST - LOOK) * RATE, from + MOST * RATE);
+  while (sound.length - from > most * RATE) {
+    const to = quietest(sound, from + (most - look) * RATE, from + most * RATE);
     cut.push(sound.subarray(from, to));
     from = to;
   }

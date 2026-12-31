@@ -7,7 +7,7 @@ const MODELS = "ashling-models";
 /** What is told of a request before it's done. */
 interface Meanwhile {
   arrived?: (bytes: number) => void;
-  loading?: (part: number) => void;
+  loading?: (part: number, parts: number) => void;
   progress?: (progress: Progress) => void;
 }
 
@@ -31,7 +31,7 @@ function begin(): Worker {
       return;
     }
     if ("part" in data) {
-      asker?.loading?.(data.part);
+      asker?.loading?.(data.part, data.parts);
       return;
     }
     if ("progress" in data) {
@@ -91,7 +91,7 @@ export async function available(): Promise<Model[]> {
 export async function load(
   model: Model,
   arrived: (bytes: number) => void,
-  loading: (part: number) => void,
+  loading: (part: number, parts: number) => void,
 ): Promise<void> {
   // Otherwise the browser can delete it when it's short of room.
   await navigator.storage.persist();

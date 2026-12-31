@@ -131,6 +131,9 @@ export function RecognitionSettings(props: {
           choose={(window) => choose({ window: Number(window) })}
         />
       </Show>
+      <Show when={[choices().preview, choices().text].some((name) => name.startsWith("cohere-"))}>
+        <p class="hint">Cohere's model can't be told which names to expect.</p>
+      </Show>
       <Show when={models().length === 0}>
         <p class="hint">This browser can't run a model itself, or the server doesn't have any.</p>
       </Show>

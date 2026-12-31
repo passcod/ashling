@@ -53,9 +53,6 @@ export type Answered =
   | { id: number; done: Transcribed | undefined }
   | { id: number; failed: string }
   | { id: number; arrived: number }
-  /** Which part of a model is being loaded, from 1. */
-  | { id: number; part: number }
+  /** Which part of a model is being loaded, from 1, and of how many. */
+  | { id: number; part: number; parts: number }
   | { id: number; progress: Progress };
-
-/** How many parts a model is loaded in. */
-export const PARTS = 3;

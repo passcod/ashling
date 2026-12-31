@@ -2,7 +2,9 @@ import runtime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url&no
 import * as ort from "onnxruntime-web/webgpu";
 import { RATE } from "../listening/sound.js";
 import type { Answered, Asked, Model } from "./models.js";
+import { Cohere } from "./cohere.js";
 import { Qwen } from "./qwen.js";
+import type { Runner } from "./runner.js";
 import { clear, files, own } from "./store.js";
 
 type Job = Extract<Asked, { ask: "transcribe" }>;
@@ -18,7 +20,7 @@ function tell(answer: Answered): void {
 }
 
 /** Models that are loaded, or being loaded, by name. */
-const loaded = new Map<string, Promise<Qwen>>();
+const loaded = new Map<string, Promise<Runner>>();
 const jobs: Job[] = [];
 let working: Promise<void> | undefined;
 let loading: Promise<unknown> = Promise.resolve();
@@ -27,7 +29,7 @@ function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function start(model: Model, id: number): Promise<Qwen> {
+async function start(model: Model, id: number): Promise<Runner> {
   const base = new URL("../../api/", self.location.href).href;
   let told = 0;
   const kept = await files(model, base, (arrived) => {
@@ -40,10 +42,11 @@ async function start(model: Model, id: number): Promise<Qwen> {
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmBinary = await own(new URL(runtime, self.location.href).href);
   }
-  return Qwen.load(kept, (part) => tell({ id, part }));
+  const Kind = model.name.startsWith("cohere-") ? Cohere : Qwen;
+  return Kind.load(kept, (part) => tell({ id, part, parts: Kind.parts }));
 }
 
-function load(model: Model, id: number): Promise<Qwen> {
+function load(model: Model, id: number): Promise<Runner> {
   let ready = loaded.get(model.name);
   if (!ready) {
     ready = loading.then(() => start(model, id));
@@ -63,10 +66,10 @@ async function work(): Promise<void> {
     const { id, model, sound, names, preview } = job;
     try {
       // oxlint-disable no-await-in-loop -- there's only one graphics processor
-      const qwen = await load(model, id);
+      const runner = await load(model, id);
       const began = performance.now();
       const length = (sound.length / RATE) * 1000;
-      const text = await qwen.transcribe(
+      const text = await runner.transcribe(
         sound,
         names,
         () => !preview || jobs.length === 0,
