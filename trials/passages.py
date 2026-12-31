@@ -19,6 +19,14 @@ PASSAGES = [
   [("Tamsin is", "Tamson is"), ("Tamsin opened", "Tam's in opened")]),
  ("thought and speech", OTHERS, 'Okoro read the letter standing up. It was shorter than he had expected, and it wasn\'t signed. "Well," he said to the dog, "that settles that." The dog, whose opinion had been sought before, went on sleeping. "You could at least pretend," Okoro told it.',
   [("Okoro read", "O'Corro read"), ("Okoro told", "Acoro told")]),
+ ("one line each", OTHERS, '"Is that everything?" "Nearly." "What\'s missing?" "You\'ll laugh," Ilse said. "I left the tickets on the table." Pell did not laugh. He looked at the clock over the platform and then at the bags. "We\'ve got nineteen minutes," he said. "I can run."',
+  [("Ilse", "Ilsa"), ("Pell did", "Bell did")]),
+ ("remarks", OTHERS, 'Tamsin climbed the last of the steps and stopped. Um, I need a better word than stopped. The light was on. She knew she had turned it off, because she always did, and because he had asked her to. Is it too early for this? I think it might be. "Who\'s up there?" she called.',
+  [("Tamsin", "Tamzyn"), ("The light", "the light")]),
+ ("essay", OTHERS, 'People say that the harbour paid for the town, but the figures don\'t support it. In the years before the bridge, more than half of the money came from the quarry. The question is why nobody wrote that down. One answer is that they did, and that the ledgers were lost in the flood, together with most of what we would like to know about Whareora.',
+  [("Whareora", "Farryora"), ("before the bridge, more", "before the bridge. More")]),
+ ("said inside", NAMES, 'Zuko wasn\'t sure what to say to that. "I read about it," he said at last, "in a book." It was true, as far as it went. Meng tilted her head. "Which book?" He had known that she would ask. There were four thousand books in the building, and Li could not think of one.',
+  [("Zuko", "Zucco"), ("Meng", "Mang"), ("Li could", "Lee could")]),
 ]
 def heard(right, changes):
     text = right
