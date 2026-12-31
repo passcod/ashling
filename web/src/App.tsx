@@ -540,11 +540,14 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                         value={layer().label}
                         disabled={locked()}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") e.currentTarget.blur();
+                          if (e.key !== "Enter") return;
+                          // That gives the focus to the text, which the key isn't for.
+                          e.preventDefault();
+                          e.currentTarget.blur();
                         }}
                         onChange={(e) => {
-                          const name = e.currentTarget.value.trim() || undefined;
-                          act((core) => core.renameLayer(layer().id, name));
+                          const to = e.currentTarget.value.trim() || undefined;
+                          act((core) => core.renameLayer(layer().id, to));
                           e.currentTarget.value = layer().label;
                         }}
                       />
