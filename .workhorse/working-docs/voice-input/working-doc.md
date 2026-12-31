@@ -188,6 +188,32 @@ It takes a thought for speech at times, and misses replies that nobody is said t
 It corrects names that sound close (Kiyoshi, Basingse, Maine for Meng, Lee for Li), and leaves those that are far off or that are words in small letters (gardening for Gaoling).
 More of a push towards names corrects no more of them, and makes names of ordinary words.
 
+#### Sorting in the browser
+
+For no text to leave the device either, a model there would also have to do what [Copilot's decision models](#tidying-copilot-decision-models) do.
+Tried on 86 made-up sentences, 38 of them not story, with the weights as published:
+
+| | In the right layer | Story taken for something else, of 48 | Something else taken for story, of 38 |
+| --- | --- | --- | --- |
+| Gemma 4 E2B, only told the kinds | 35 | 24 | 11 |
+| Gemma 4 E2B, shown examples | 67 | 1 | 14 |
+| Strands Decider v2 E2B | 71 | 1 | 12 |
+
+- Strands Decider is a decision model made of the same Gemma (Apache 2.0). It reads the text in both directions, which the browser build of Gemma doesn't: without that, it took 8 sentences of story for something else.
+- Both fail in the safer direction. Most of what they miss are questions and asides about the story that could be narration, and wording said again.
+- Luna hasn't been tried on these sentences, so the numbers can't be compared with its.
+
+#### Asking, proposing and judging
+
+For what needs the context to put right, such as two words heard as one: a decision model is asked whether a sentence was misheard, a language model proposes what was said, and the decision model picks between that and what was heard.
+Tried on 20 made-up sentences, 12 of them misheard:
+
+- Asking works. The Decider found all 12, and took 1 of the 8 others for misheard.
+- Proposing doesn't, with Gemma 4 E2B: what was said was among its proposals for 3 of the 12. It mostly gave back what was heard.
+- Judging can't make up for that. It preferred a wrong proposal to what was heard ("a plea to the bishop" for "appeal to the bishop"), so it needs a way to turn all of them down.
+- Another recogniser could be what proposes, having heard the sound. Of the 43 places where Cohere's transcript of the author's recording differs from ElevenLabs, one of the Qwens agrees with ElevenLabs in 19.
+- Gemma did well at another job: putting punctuation and paragraphs in unplanned speech, and leaving out false starts. It kept to the words of two made-up examples, but put in few paragraphs.
+
 If they are good enough, but too slow or too large for a browser:
 
 - A small program on the author's computer could run them, and offer them to the editor at a local address once the two are paired.
