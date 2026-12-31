@@ -4,6 +4,7 @@ import * as ort from "onnxruntime-web/webgpu";
 import { RATE } from "../listening/sound.js";
 import { keepAwake } from "./awake.js";
 import { pieces } from "./pieces.js";
+import { spoken, threshold } from "./speech.js";
 import type { Files } from "./store.js";
 
 /** The most tokens to write for each second of sound, and besides. */
@@ -87,7 +88,14 @@ export abstract class Runner {
     const joined = (more = "") => [...texts, more].filter(Boolean).join(" ");
     let through = 0;
     heard("", 0);
-    for (const piece of pieces(sound, this.most, this.look)) {
+    const enough = threshold(sound);
+    for (const part of pieces(sound, this.most, this.look)) {
+      const piece = spoken(part, enough);
+      if (!piece) {
+        through += part.length;
+        heard(joined(), through);
+        continue;
+      }
       const most = Math.ceil((piece.length / RATE) * PER_SECOND) + BESIDES;
       const written: number[] = [];
       let unwanted = false;
@@ -97,14 +105,15 @@ export abstract class Runner {
         if (unwanted) return false;
         if (token === undefined) return true;
         written.push(token);
-        if (written.length % TELL === 0) heard(joined(this.decode(written)), through);
+        if (written.length % TELL === 0)
+          heard(joined(this.cleaned(this.decode(written), names)), through);
         const stuck = repeated(written);
         written.length -= stuck;
         return stuck === 0 && written.length < most;
       });
       if (unwanted) return undefined;
-      texts.push(this.decode(written));
-      through += piece.length;
+      texts.push(this.cleaned(this.decode(written), names));
+      through += part.length;
       heard(joined(), through);
     }
     return joined();
@@ -119,6 +128,11 @@ export abstract class Runner {
     names: string,
     take: (token: number | undefined) => boolean,
   ): Promise<void>;
+
+  /** What was heard, without what the model made of anything else than the sound. */
+  protected cleaned(text: string, _names: string): string {
+    return text;
+  }
 
   private decode(tokens: number[]): string {
     if (tokens.length === 0) return "";

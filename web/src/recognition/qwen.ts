@@ -1,6 +1,7 @@
 import type { Tokenizer } from "@huggingface/tokenizers";
 import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import * as ort from "onnxruntime-web/webgpu";
+import { withoutEcho } from "./echo.js";
 import { largest, toHalves } from "./half.js";
 import { embeddings, features } from "./qwen-features.js";
 import { Runner, json, session, tokenizer } from "./runner.js";
@@ -24,6 +25,14 @@ function floats(tensor: Tensor): Float32Array {
 function halves(tensor: Tensor): Uint16Array {
   const { buffer, byteOffset, length } = tensor.data as Uint16Array;
   return new Uint16Array(buffer, byteOffset, length);
+}
+
+/** The names to expect, one to a line, without what has a meaning in a prompt. */
+function listed(names: string): string[] {
+  return names
+    .split("\n")
+    .map((name) => name.replaceAll(/[<>|]/g, "").trim())
+    .filter(Boolean);
 }
 
 /** Qwen3-ASR: a language model that is given what was said in place of some of its prompt. */
@@ -70,6 +79,10 @@ export class Qwen extends Runner {
     return floats(embeds!);
   }
 
+  protected override cleaned(text: string, names: string): string {
+    return withoutEcho(text, listed(names));
+  }
+
   protected async hear(
     sound: Int16Array,
     names: string,
@@ -83,11 +96,7 @@ export class Qwen extends Runner {
     const [, count, width] = heard!.dims as [number, number, number];
     const said = floats(heard!).subarray(0, Math.min(count, embeddings(valid)) * width);
 
-    const expected = names
-      .split("\n")
-      .map((name) => name.replaceAll(/[<>|]/g, "").trim())
-      .filter(Boolean)
-      .join(", ");
+    const expected = listed(names).join(", ");
     const before = await this.lookUp(
       this.encode(`<|im_start|>system\n${expected}<|im_end|>\n<|im_start|>user\n<|audio_start|>`),
     );
