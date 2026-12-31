@@ -1,22 +1,35 @@
-name: Rework
+name: Quiet
 on:
   push:
     branches: [model-trials]
 permissions:
   contents: read
 jobs:
-  quality:
-    runs-on: ubuntu-latest
+  gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [odesa, qwen]
+    env: { VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json }
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers ffmpeg >/dev/null
           cd web && npm ci --ignore-scripts >/dev/null
-          cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-node esbuild >/dev/null
-          npx esbuild main.ts --bundle --platform=node --format=esm --alias:onnxruntime-web/webgpu=./shim.mjs --external:onnxruntime-node --outfile=main.mjs
-          sed -i 's/keepAwake(await/(()=>{})(await/' main.mjs
-          pip install -q huggingface_hub
-          python -c "from huggingface_hub import snapshot_download as d; d('onnx-community/gemma-4-E2B-it-ONNX', revision='6f21c99d7e18237f8d2ce92aadfdbfeba877f63a', local_dir='/tmp/gemma', allow_patterns=['*.json','onnx/embed_tokens_q4f16*','onnx/decoder_model_merged_q4f16.onnx','onnx/decoder_model_merged_q4.onnx*'])"
-          echo > /tmp/gemma/onnx/decoder_model_merged_q4f16.onnx_data
-          MODEL=/tmp/gemma DECODER=/tmp/gemma/onnx/decoder_model_merged_q4.onnx node main.mjs
+          cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-web@1.31.1 webgpu@0.6.2 esbuild >/dev/null
+          npx esbuild gpu.ts --bundle --platform=node --format=esm --external:webgpu --external:onnxruntime-web --alias:onnxruntime-web/webgpu=$PWD/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs --outfile=gpu.mjs
+          curl -sL https://github.com/openai/whisper/raw/main/tests/jfk.flac -o jfk.flac && ffmpeg -loglevel error -i jfk.flac -ac 1 -ar 16000 -f s16le clip.pcm
+          mkdir -p /tmp/m/lm
+          if [ "${{ matrix.kind }}" = odesa ]; then
+            U=https://github.com/passcod/ashling/releases/download/odesa-1-mini-onnx-1
+            for f in tokenizer.json tokenizer_config.json audio.onnx embed.onnx; do curl -sfL $U/$f -o /tmp/m/$f; done
+            for f in model.onnx model.onnx.data genai_config.json; do curl -sfL $U/lm.$f -o /tmp/m/lm/$f; done
+          else
+            pip install -q huggingface_hub --break-system-packages
+            python3 -c "from huggingface_hub import snapshot_download as d; d('danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU', revision='f7ece79fec3493330534cb818f43fbff4b9deb24', local_dir='/tmp/m')"
+          fi
+          node gpu.mjs ${{ matrix.kind }} /tmp/m
