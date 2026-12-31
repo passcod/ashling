@@ -131,7 +131,7 @@ These are the only ones:
 - putting in a quotation mark at the start or the end of a word, with each that opens being closed
 - putting in, leaving out or changing a comma or the mark that ends a sentence, between words; a question or exclamation mark that was heard MUST stay
 - giving the next word a capital, or taking it away, where the mark before it changed
-- writing one of the names to expect in place of words that sound like it, which words without a capital have to do more closely, unless they are only everyday words
+- writing one of the names to expect in place of words that sound like it and aren't spelt out, which words without a capital have to do more closely, unless they are only everyday words
 
 A name MUST NOT take the place of a word next to one that sounds like it.
 Every other word MUST stay as it was recognised.

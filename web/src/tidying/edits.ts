@@ -17,8 +17,8 @@ interface State {
 export interface Outlook {
   /** The words that only a name is now written in place of. */
   replacing: string | undefined;
-  /** Whether a quotation is opened or closed that wasn't there. */
-  quoting: boolean;
+  /** Whether a quotation is opened that wasn't there, or closed, or opened right after another. */
+  quoting: "open" | "close" | "again" | undefined;
 }
 
 const LETTER = /[\p{L}\p{M}\p{N}]/u;
@@ -62,8 +62,14 @@ export class Edits {
     const already = this.states.every((s) => s.name);
     return {
       replacing: name && !already ? this.text.slice(name.from, name.to) : undefined,
-      quoting: more.includes('"') && !states.some((s) => this.text[s.at - 1] === '"'),
+      quoting: this.quoting(more, states),
     };
+  }
+
+  private quoting(more: string, states: State[]): Outlook["quoting"] {
+    if (!more.includes('"') || states.some((s) => this.text[s.at - 1] === '"')) return undefined;
+    if (!states.some((s) => s.open)) return "close";
+    return /"\s*"/u.test(this.written.slice(-2) + more) ? "again" : "open";
   }
 
   /** Goes on with `more`, if that is one of the ways to. */

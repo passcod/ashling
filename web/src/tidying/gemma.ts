@@ -24,7 +24,7 @@ const LIKELIEST = 24;
  * quotation mark, as the model holds on to what was heard. More makes names of words that aren't.
  */
 const NAME = 6;
-const QUOTE = 3;
+const QUOTE = { open: 3, close: 0, again: 0 };
 /** How many tokens before a new one decide how it's written. */
 const CONTEXT = 4;
 
@@ -239,7 +239,7 @@ export class Gemma {
       if (!outlook) continue;
       const { replacing, quoting } = outlook;
       if (replacing && /^\p{Lu}/u.test(replacing)) score += NAME;
-      if (quoting) score += QUOTE;
+      if (quoting) score += QUOTE[quoting];
       if (score > (best?.score ?? -Infinity)) best = { token, more, score };
     }
     if (best && !best.more) return [];

@@ -107,6 +107,8 @@ export function mishearings(text: string, names: string[]): Mishearing[] {
         for (const to of new Set([last.to, last.to - last.own])) {
           const heard = text.slice(first.from, to);
           const each = heard.split(/\s+/u);
+          // Spelt out, or only everyday words.
+          if (each.some((word) => /^\p{Lu}$/u.test(word) && word !== "I")) continue;
           if (each.every((word) => COMMON.has(word))) continue;
           if (!near(heard, name) || !together(each, name)) continue;
           const off = distance(heard, name);
