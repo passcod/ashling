@@ -124,14 +124,15 @@ export function transcribe(
   return ask({ ask: "transcribe", model, sound, names, preview }, { progress });
 }
 
-/** Tidies what was recognised. `tidied` is told how much of it is, from 0 to 1. */
-export async function tidy(
+/** Tidies what was recognised, or reworks it. `tidied` is told how much of it is, from 0 to 1. */
+export async function change(
+  how: "tidy" | "rework",
   model: Model,
   text: string,
   names: string,
   tidied: (share: number) => void,
 ): Promise<Transcribed> {
-  const done = await ask({ ask: "tidy", model, text, names }, { tidied });
+  const done = await ask({ ask: how, model, text, names }, { tidied });
   if (!done) throw new Error(`${model.name} gave nothing.`);
   return done;
 }

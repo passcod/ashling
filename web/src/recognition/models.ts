@@ -25,6 +25,8 @@ export interface Transcribed {
   /** How long it took, and how long the sound was, in milliseconds. */
   took: number;
   length: number;
+  /** How many parts of a text were left as they were, as too much of what was made of them was new. */
+  left?: number;
 }
 
 /** How far recognising some sound is. Times are in milliseconds. */
@@ -49,7 +51,8 @@ export type Asked =
       /** Whether it can be left out when there's something else to do. */
       preview: boolean;
     }
-  | { ask: "tidy"; id: number; model: Model; text: string; names: string }
+  /** Tidies a text, or reworks it. */
+  | { ask: "tidy" | "rework"; id: number; model: Model; text: string; names: string }
   /** Lets go of every model but these. */
   | { ask: "keep"; id: number; models: string[] }
   | { ask: "delete"; id: number };
@@ -62,5 +65,5 @@ export type Answered =
   /** Which part of a model is being loaded, from 1, and of how many. */
   | { id: number; part: number; parts: number }
   | { id: number; progress: Progress }
-  /** How much of a text is tidied, from 0 to 1. */
+  /** How much of a text is tidied or reworked, from 0 to 1. */
   | { id: number; tidied: number };

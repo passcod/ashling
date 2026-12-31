@@ -67,6 +67,10 @@ export interface Page {
   ) => string | undefined;
   /** The layer of the transcript put in last. */
   layer: () => LayerId | undefined;
+  /** What there is to rework of a transcript put in, or why there isn't. */
+  reworkable: (transcript: string) => { text: string } | { refusal: string };
+  /** Changes that to what was made of it. Returns why, if it can't. */
+  rework: (transcript: string, was: string, reworked: string) => string | undefined;
   /** Marks what isn't meant for the text in a transcript put in. Returns why, if it can't. */
   mark: (transcript: string, marks: Aside[]) => string | undefined;
   /** Says whether there are recordings, which make even an empty document worth keeping. */
@@ -228,7 +232,7 @@ export function createDictation(page: Page) {
   /** What was said as a model tidies it, or nothing if none does or it can't. */
   const tidy = async (said: string): Promise<string | undefined> => {
     try {
-      return (await recognition.tidy(withoutFillers(said)))?.text;
+      return (await recognition.change("tidy", withoutFillers(said)))?.text;
     } catch (error) {
       if (!left) setMessage(`The text isn't tidied this time. ${why(error)}`);
       return undefined;
@@ -252,6 +256,36 @@ export function createDictation(page: Page) {
     layers.set(id, page.layer());
     await note(id, { document: page.document, placed: true, put: undefined });
     void mark(id, transcript, from);
+  };
+
+  // spec: DIC#reworking-with-a-model
+  /** Changes what was said, where it's in the text, to what its author would have typed. */
+  const reworkNow = async (id: string): Promise<void> => {
+    const { transcript } = await know(id);
+    if (left || !transcript) return;
+    try {
+      const found = page.reworkable(transcript);
+      if ("refusal" in found) throw new Error(found.refusal);
+      const reworked = await recognition.change("rework", found.text);
+      if (left || !reworked) return;
+      const refusal = page.rework(transcript, found.text, reworked.text);
+      if (refusal !== undefined) throw new Error(refusal);
+      if (reworked.left) {
+        setMessage("Some of it was left as you said it, as the model strayed too far from that.");
+      }
+    } catch (error) {
+      if (!left) setMessage(`What you said isn't reworked. ${why(error)}`);
+    }
+  };
+
+  const rework = ({ id }: Recording): Promise<void> => {
+    setMessage(undefined);
+    setTranscribing((ids) => [...ids, id]);
+    queue = queue.then(async () => {
+      await reworkNow(id);
+      if (!left) setTranscribing((ids) => ids.filter((other) => other !== id));
+    });
+    return queue;
   };
 
   // spec: DIC#transcription
@@ -279,6 +313,8 @@ export function createDictation(page: Page) {
         }
         await putIn(id, again);
         await keepMarks(id);
+        const { rework: by, always } = recognition.choices();
+        if (always && by !== NONE) await reworkNow(id);
       } catch (error) {
         say(error);
       }
@@ -451,6 +487,7 @@ export function createDictation(page: Page) {
     record,
     stop,
     write,
+    rework,
     add,
     sound: (recording: Recording) => page.sync.sound(recording),
   };

@@ -40,6 +40,8 @@ const REFUSALS: Record<string, string> = {
   nameTaken: "Another style has that name.",
   noSuchStyle: "That style was removed.",
   elsewhere: "This document is being written somewhere else.",
+  changed: "You've changed that part of the text since, so it stays as it is.",
+  noSuchArea: "It isn't in the text any more.",
   partlyComputable: "Export isn't available while part of the text can't be computed.",
 };
 
@@ -133,6 +135,17 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
       return undefined;
     },
     layer: () => props.session.transcriptLayer(),
+    reworkable: (transcript) => {
+      const found = props.session.reworkable(transcript);
+      return "refusal" in found ? { refusal: REFUSALS[found.refusal] ?? found.refusal } : found;
+    },
+    rework(transcript, was, reworked) {
+      const now = Date.now();
+      const refusal = props.session.run((core) => core.rework(transcript, was, reworked, now));
+      if (refusal) return REFUSALS[refusal] ?? refusal;
+      refresh();
+      return undefined;
+    },
     mark(transcript, marks) {
       const now = Date.now();
       const refusal = props.session.run((core) => core.markAsides(transcript, marks, now));

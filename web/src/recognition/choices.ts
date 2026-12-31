@@ -15,9 +15,21 @@ export interface Choices extends Pace {
   text: string;
   /** What tidies that: the name of a model, or `NONE`. */
   tidy: string;
+  /** What can rework it into what would have been typed: the name of a model, or `NONE`. */
+  rework: string;
+  /** Whether to do that with each recording, once all of it is in the text. */
+  always: boolean;
 }
 
-const USUAL: Choices = { preview: SERVICE, text: SERVICE, tidy: NONE, every: 2, window: 15 };
+const USUAL: Choices = {
+  preview: SERVICE,
+  text: SERVICE,
+  tidy: NONE,
+  rework: NONE,
+  always: false,
+  every: 2,
+  window: 15,
+};
 
 export function recall(): Choices {
   try {
@@ -37,6 +49,8 @@ export function sends({ preview, text }: Choices): boolean {
 }
 
 /** The models that are needed. */
-export function needed({ preview, text, tidy }: Choices): string[] {
-  return [...new Set([preview, text, tidy])].filter((name) => name !== SERVICE && name !== NONE);
+export function needed({ preview, text, tidy, rework }: Choices): string[] {
+  return [...new Set([preview, text, tidy, rework])].filter(
+    (name) => name !== SERVICE && name !== NONE,
+  );
 }

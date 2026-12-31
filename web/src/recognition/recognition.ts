@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { type Choices, NONE, needed, recall, remember } from "./choices.js";
 import { type Model, type Progress, type Transcribed, sizeOf } from "./models.js";
-import { available, clear, keep, load, tidy, transcribe } from "./recogniser.js";
+import { available, change, clear, keep, load, transcribe } from "./recogniser.js";
 
 export type Recognition = ReturnType<typeof createRecognition>;
 
@@ -26,8 +26,8 @@ export function createRecognition(names: () => string) {
   /** How far recognising for the text is, while it's going on. */
   const [progress, setProgress] = createSignal<Progress>();
 
-  /** How much of what was recognised is tidied, from 0 to 1, while that's going on. */
-  const [tidying, setTidying] = createSignal<number>();
+  /** What is being done to what was recognised, and how much of it is done, from 0 to 1. */
+  const [changing, setChanging] = createSignal<{ how: "tidy" | "rework"; share: number }>();
 
   const say = (name: string, state: string) =>
     setStates((others) => ({ ...others, [name]: state }));
@@ -73,7 +73,7 @@ export function createRecognition(names: () => string) {
     states,
     speeds,
     progress,
-    tidying,
+    changing,
 
     async look(): Promise<void> {
       setModels(await available());
@@ -115,19 +115,22 @@ export function createRecognition(names: () => string) {
     },
 
     // spec: DIC#tidying-with-a-model
-    /** Tidies what was recognised, which has no fillers left, if a model was chosen for that. */
-    async tidy(text: string): Promise<Transcribed | undefined> {
-      const name = choices().tidy;
+    // spec: DIC#reworking-with-a-model
+    /** Tidies or reworks what was recognised, if a model was chosen for that. */
+    async change(how: "tidy" | "rework", text: string): Promise<Transcribed | undefined> {
+      const name = choices()[how];
       if (name === NONE || !text) return undefined;
       const model = await getReady(name);
-      setTidying(0);
+      setChanging({ how, share: 0 });
       try {
-        const tidied = await tidy(model, text, names(), setTidying);
-        const speed = `${(tidied.took / 1000).toFixed(1)} s for ${text.length} characters`;
-        setSpeeds((others) => ({ ...others, tidy: speed }));
-        return tidied;
+        const changed = await change(how, model, text, names(), (share) =>
+          setChanging({ how, share }),
+        );
+        const speed = `${(changed.took / 1000).toFixed(1)} s for ${text.length} characters`;
+        setSpeeds((others) => ({ ...others, [how]: speed }));
+        return changed;
       } finally {
-        setTidying(undefined);
+        setChanging(undefined);
       }
     },
 

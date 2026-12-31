@@ -142,26 +142,36 @@ export class Gemma {
 
   // spec: DIC#reworking-with-a-model
   /**
-   * What was said as its author would have typed it, freely written, or as it was where too much of
-   * that isn't theirs. `through` is told how much of it is done, in characters.
+   * What was said as its author would have typed it, freely written, and how many parts of it were
+   * left as they were, as too much of what was made of them wasn't theirs. `through` is told how much of it is done, in characters.
    */
-  rework(text: string, names: string[], through: (done: number) => void): Promise<string> {
-    return this.each(text, through, async (section, written) => {
+  async rework(
+    text: string,
+    names: string[],
+    through: (done: number) => void,
+  ): Promise<{ text: string; left: number }> {
+    let left = 0;
+    const reworked = await this.each(text, through, async (section, written) => {
       const most = this.encode(section).length + SPARE;
       const tokens: number[] = [];
+      let ended = false;
       await this.write(reworkPrompt(section, names), (bits) => {
         const token = largest(bits);
-        if (this.end.has(token) || tokens.length === most) return [];
+        ended = this.end.has(token);
+        if (ended || tokens.length === most) return [];
         tokens.push(token);
         if (repeated(tokens) > 0) return [];
         if (tokens.length % TELL === 0) written(this.decode(tokens).length);
         return [token];
       });
-      const reworked = this.decode(tokens)
+      const made = this.decode(tokens)
         .trim()
         .replaceAll(/\s*\n\s*/gu, "\n");
-      return faithful(section, reworked) ? reworked : section;
+      if (ended && faithful(section, made)) return made;
+      left += 1;
+      return section;
     });
+    return { text: reworked, left };
   }
 
   /** Changes a text a section at a time, each apart from the space after it. */

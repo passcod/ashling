@@ -6,7 +6,7 @@ import type { Recording } from "../recordings.js";
 import { NONE, SERVICE } from "./choices.js";
 import { type Model, sizeOf, tidies } from "./models.js";
 import type { Recognition } from "./recognition.js";
-import { RecognitionProgress, TidyingProgress } from "./RecognitionProgress.js";
+import { RecognitionProgress, ChangingProgress } from "./RecognitionProgress.js";
 
 const EVERY = [1, 2, 3, 5, 10];
 const WINDOWS = [10, 15, 20, 30];
@@ -73,8 +73,8 @@ export function RecognitionSettings(props: {
     look,
     clear,
     progress,
-    tidy,
-    tidying,
+    change,
+    changing,
   } = props.recognition;
   const [trying, setTrying] = createSignal(false);
   const [tried, setTried] = createSignal<Tried[]>([]);
@@ -121,8 +121,10 @@ export function RecognitionSettings(props: {
       }
       const name = by === SERVICE ? "ElevenLabs" : by;
       add(name, took, text);
-      const tidied = await tidy(withoutFillers(text));
+      const tidied = await change("tidy", withoutFillers(text));
       if (tidied) add(`${name}, tidied`, tidied.took, tidied.text);
+      const reworked = await change("rework", tidied?.text ?? withoutFillers(text));
+      if (reworked) add(`${name}, reworked`, reworked.took, reworked.text);
     });
     setTrying(false);
   };
@@ -171,6 +173,33 @@ export function RecognitionSettings(props: {
           choose={(window) => choose({ window: Number(window) })}
         />
       </Show>
+      <Choice
+        label="Rework it with"
+        value={choices().rework}
+        options={[
+          { value: NONE, name: "Nothing" },
+          ...here(models().filter(tidies), [choices().rework]),
+        ]}
+        choose={(by) => choose({ rework: by })}
+      />
+      <Show when={choices().rework !== NONE}>
+        <p class="hint">
+          For thinking aloud: writes what you said as you might have typed it, with paragraphs and
+          without the false starts. This is generative AI, so it can get things wrong. It goes in a
+          layer of its own, and what you said stays under it.
+        </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={choices().always}
+            onChange={(e) => choose({ always: e.currentTarget.checked })}
+          />{" "}
+          Rework every recording
+        </label>
+        <Show when={!choices().always}>
+          <p class="hint">Or press Rework on a recording that's in the text.</p>
+        </Show>
+      </Show>
       <Show when={[choices().preview, choices().text].some((name) => name.startsWith("cohere-"))}>
         <p class="hint">Cohere's model can't be told which names to expect.</p>
       </Show>
@@ -193,6 +222,9 @@ export function RecognitionSettings(props: {
       <Show when={speeds()["tidy"]}>
         <p class="hint">Last time tidying: {speeds()["tidy"]}</p>
       </Show>
+      <Show when={speeds()["rework"]}>
+        <p class="hint">Last time reworking: {speeds()["rework"]}</p>
+      </Show>
       <Show when={props.recordings.length > 0}>
         <Choice
           label="Try on"
@@ -212,8 +244,8 @@ export function RecognitionSettings(props: {
           </>
         )}
       </Show>
-      <Show when={trying() && tidying() !== undefined}>
-        <TidyingProgress share={tidying() ?? 0} />
+      <Show when={trying() ? changing() : undefined}>
+        {(going) => <ChangingProgress how={going().how} share={going().share} />}
       </Show>
       <Show when={models().length > 0}>
         <button onClick={() => attempt(clear)}>Delete downloaded models</button>

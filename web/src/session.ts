@@ -440,6 +440,16 @@ export class Session {
   }
 
   /** The layer of the transcript put in last. */
+  /** What there is to rework of a transcript, or why there isn't. */
+  reworkable(transcript: string): { text: string } | { refusal: string } {
+    try {
+      return { text: this.editor.reworkable(transcript) };
+    } catch (error) {
+      if (typeof error === "string") return { refusal: error };
+      throw error;
+    }
+  }
+
   transcriptLayer(): LayerId | undefined {
     return this.editor.transcriptLayer();
   }
