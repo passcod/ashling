@@ -24,6 +24,11 @@ pub fn to_plain(text: &str) -> String {
 }
 
 /// The text that plain text from outside the editor stands for.
+#[wasm_bindgen(js_name = withoutFillers)]
+pub fn without_fillers(transcript: &str) -> String {
+	ashling_core::spoken(transcript)
+}
+
 #[wasm_bindgen(js_name = fromPlain)]
 pub fn from_plain(plain: &str) -> String {
 	ashling_core::from_plain(plain)
@@ -371,12 +376,15 @@ impl Editor {
 		&mut self,
 		at: usize,
 		transcript: &str,
+		tidied: Option<String>,
 		more: Option<Ts<LayerId>>,
 		now: f64,
 	) -> Result<Ops, JsValue> {
 		let at = self.chars(at);
 		let more = opt(more)?;
-		ops(self.doc.dictate(at, transcript, more, now as u64))
+		ops(self
+			.doc
+			.dictate(at, transcript, tidied.as_deref(), more, now as u64))
 	}
 
 	/// The layer of the transcript put in last.

@@ -112,6 +112,33 @@ The licence of a model MUST be kept and given out with it.
 
 The author MAY try a choice on a recording, and see what it hears and how long that takes, without changing the document or the recording.
 
+## Tidying with a model
+
+The author MAY choose a model that runs in the browser to tidy what was recognised, whatever recognised it.
+None MUST be used until they do.
+What is said of [models in the browser](#recognition-in-the-browser) applies to these too, and the text MUST NOT be sent anywhere to be tidied.
+
+It is for what a model that recognises speech can't be relied on for:
+
+- quotation marks around what characters say
+- the names to expect, where something that sounds like one was heard instead
+- sentences cut in two, or run together
+
+The model only chooses between changes that are allowed at each place, so that nothing in the text is ever written by it.
+These are the only ones:
+
+- putting in a quotation mark at the start or the end of a word, with each that opens being closed
+- putting in, leaving out or changing a comma or the mark that ends a sentence, between words; a question or exclamation mark that was heard MUST stay
+- giving the next word a capital, or taking it away, where the mark before it changed
+- writing one of the names to expect in place of words that sound like it, which words without a capital have to do more closely, unless they are only everyday words
+
+A name MUST NOT take the place of a word next to one that sounds like it.
+Every other word MUST stay as it was recognised.
+
+The changes MUST go in a transformation layer named "Tidied", above the one that leaves out [fillers](#fillers), and MUST be missing when there are none.
+The transcript goes in once it's tidied, and the editor MUST show how far that is.
+Where a transcript can't be tidied, it MUST go in without, and the editor MUST say so.
+
 ## Putting a transcript in the document
 
 A recording made in a document belongs to it, and its transcript MUST go in that document.

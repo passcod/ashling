@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
+use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use crate::{
 	atoms::AtomId,
@@ -15,6 +16,7 @@ use crate::{
 /// What the layers of a transcript are called.
 const TRANSCRIPT: &str = "Transcript";
 const FILLERS: &str = "Fillers";
+const TIDIED: &str = "Tidied";
 
 /// What an author says while dictating that isn't the text.
 // spec: DIC#what-isnt-the-text
@@ -84,14 +86,16 @@ pub fn sentences(transcript: &str) -> Vec<Range<usize>> {
 }
 
 impl Document {
-	/// Puts a transcript in the text at `at`, tidied in a layer above it. Where `more`
-	/// is the layer of an earlier part of the same transcript, it goes in the same layers. Returns
-	/// the operations to log.
+	/// Puts a transcript in the text at `at`, tidied in layers above it. Where `more`
+	/// is the layer of an earlier part of the same transcript, it goes in the same layers.
+	/// `tidied` is what a model made of the transcript [without its fillers](spoken), if one was
+	/// asked. Returns the operations to log.
 	// spec: DIC#putting-a-transcript-in-the-document
 	pub fn dictate(
 		&mut self,
 		at: usize,
 		transcript: &str,
+		tidied: Option<&str>,
 		more: Option<LayerId>,
 		now: u64,
 	) -> Result<Vec<Op>, Refusal> {
@@ -105,37 +109,43 @@ impl Document {
 		let around = self.view().text;
 		let mut after = around.chars().skip(at);
 		let before = at.checked_sub(1).and_then(|i| around.chars().nth(i));
-		let mut spoken = String::with_capacity(transcript.len() + 2);
+		let mut said = String::with_capacity(transcript.len() + 2);
 		if before.is_some_and(|c| !c.is_whitespace() && !opens(c)) {
-			spoken.push(' ');
+			said.push(' ');
 		}
-		let start = at + spoken.len();
-		spoken.push_str(transcript);
+		let start = at + said.len();
+		said.push_str(transcript);
 		if after
 			.next()
 			.is_some_and(|c| c.is_alphanumeric() || opens(c))
 		{
-			spoken.push(' ');
+			said.push(' ');
 		}
 
 		// Without its layer, such as in a fork that left it out, the rest starts anew.
 		let more = more.filter(|l| self.stack().contains(l) && self.layer(*l).finished);
 		let mut ops = Vec::new();
-		let next = LayerId(self.layers.len() as u32);
-		let layer = more.unwrap_or_else(|| {
-			ops.push(finished_layer(TRANSCRIPT, now));
-			next
-		});
-		ops.push(extend(layer, at..at, spoken, now));
-		let fillers = without_fillers(transcript);
-		if !fillers.is_empty() {
-			let tidied = more.and_then(|l| self.tidied(l)).unwrap_or_else(|| {
-				ops.push(finished_layer(FILLERS, now));
-				LayerId(next.0 + u32::from(more.is_none()))
-			});
-			for (range, text) in fillers.into_iter().rev() {
+		let mut next = LayerId(self.layers.len() as u32);
+		let mut start_layer = |name, ops: &mut Vec<Op>| {
+			ops.push(finished_layer(name, now));
+			let started = next;
+			next.0 += 1;
+			started
+		};
+		let layer = more.unwrap_or_else(|| start_layer(TRANSCRIPT, &mut ops));
+		ops.push(extend(layer, at..at, said, now));
+		let heard = spoken(transcript);
+		let tidied = tidied.map_or(Vec::new(), |tidied| changes(&heard, tidied.trim()));
+		for (name, changes) in [(FILLERS, without_fillers(transcript)), (TIDIED, tidied)] {
+			if changes.is_empty() {
+				continue;
+			}
+			let above = more
+				.and_then(|l| self.above(l, name))
+				.unwrap_or_else(|| start_layer(name, &mut ops));
+			for (range, text) in changes.into_iter().rev() {
 				let range = start + range.start..start + range.end;
-				ops.push(extend(tidied, range, text, now));
+				ops.push(extend(above, range, text, now));
 			}
 		}
 		self.run(ops)
@@ -155,8 +165,8 @@ impl Document {
 		layer.finished && layer.name.as_deref() == Some(name)
 	}
 
-	/// The layer that leaves out a transcript's fillers, if it has any.
-	fn tidied(&self, transcript: LayerId) -> Option<LayerId> {
+	/// The layer of this name that tidies a transcript, if it has one.
+	fn above(&self, transcript: LayerId, name: &str) -> Option<LayerId> {
 		let above = self
 			.stack()
 			.iter()
@@ -165,7 +175,7 @@ impl Document {
 		above
 			.skip(1)
 			.take_while(|&l| !self.is_finished(l, TRANSCRIPT))
-			.find(|&l| self.is_finished(l, FILLERS))
+			.find(|&l| self.is_finished(l, name))
 	}
 
 	// spec: DIC#what-isnt-the-text
@@ -289,6 +299,53 @@ fn ends_sentence(c: char) -> bool {
 	matches!(c, '.' | '?' | '!' | '…')
 }
 
+/// A transcript without its fillers, which is what there is to tidy.
+pub fn spoken(transcript: &str) -> String {
+	let mut left: Vec<char> = transcript.trim().chars().collect();
+	for (range, text) in without_fillers(transcript.trim()).into_iter().rev() {
+		left.splice(range, text.chars());
+	}
+	left.into_iter().collect()
+}
+
+/// The words of a text, and whatever else is in it character by character.
+fn pieces(text: &str) -> Vec<&str> {
+	let mut pieces = Vec::new();
+	let mut word = None;
+	for (i, c) in text.char_indices() {
+		if in_word(c) {
+			word.get_or_insert(i);
+			continue;
+		}
+		if let Some(from) = word.take() {
+			pieces.push(&text[from..i]);
+		}
+		pieces.push(&text[i..i + c.len_utf8()]);
+	}
+	if let Some(from) = word {
+		pieces.push(&text[from..]);
+	}
+	pieces
+}
+
+/// The changes that make one text of another, in order and apart, by character.
+fn changes(from: &str, to: &str) -> Vec<(Range<usize>, String)> {
+	let (from, to) = (pieces(from), pieces(to));
+	let mut at = 0;
+	let mut changes = Vec::new();
+	for op in capture_diff_slices(Algorithm::Myers, &from, &to) {
+		let length: usize = from[op.old_range()]
+			.iter()
+			.map(|piece| piece.chars().count())
+			.sum();
+		if op.tag() != DiffTag::Equal {
+			changes.push((at..at + length, to[op.new_range()].concat()));
+		}
+		at += length;
+	}
+	changes
+}
+
 /// The changes that leave out hesitations, in order and apart, by character.
 // spec: DIC#fillers
 fn without_fillers(text: &str) -> Vec<(Range<usize>, String)> {
@@ -366,7 +423,7 @@ mod tests {
 
 	fn dictated(transcript: &str) -> Document {
 		let mut doc = Document::new();
-		doc.dictate(0, transcript, None, 1).expect("dictated");
+		doc.dictate(0, transcript, None, None, 1).expect("dictated");
 		doc
 	}
 
@@ -430,7 +487,10 @@ mod tests {
 		assert_eq!(doc.undo_edit(), Err(Refusal::NothingToUndo));
 		doc.change_state(fillers, false, false).expect("unapplied");
 		assert_eq!(doc.view().text, transcript);
-		assert_eq!(doc.dictate(0, "No.", None, 3), Err(Refusal::NotEditable));
+		assert_eq!(
+			doc.dictate(0, "No.", None, None, 3),
+			Err(Refusal::NotEditable)
+		);
 
 		let saved = doc.save().expect("saved");
 		assert_eq!(Document::restore(&saved).as_ref(), Ok(&doc));
@@ -458,7 +518,7 @@ mod tests {
 			let mut doc = Document::new();
 			doc.type_change(0, 0, text, 1, None).expect("typed");
 			let ops = doc
-				.dictate(at, "It was, um, cold.\n", None, 2)
+				.dictate(at, "It was, um, cold.\n", None, None, 2)
 				.expect("dictated");
 			assert_eq!(doc.view().text, written);
 			assert_eq!(doc.stack().len(), 3);
@@ -510,6 +570,53 @@ mod tests {
 		assert_eq!(found, expected);
 	}
 
+	// spec: DIC#tidying-with-a-model
+	#[test]
+	fn what_a_model_tidies_goes_in_a_layer_of_its_own() {
+		let transcript = "Um, what? said Sukho. Because, uh, he left. Lee did.";
+		let heard = spoken(transcript);
+		assert_eq!(heard, "What? said Sukho. Because he left. Lee did.");
+		let tidied = "\"What?\" said Zuko, because he left. Li did.";
+		let mut doc = Document::new();
+		doc.type_change(0, 0, "Before. After.", 0, None)
+			.expect("typed");
+		doc.dictate(8, transcript, Some(tidied), None, 1)
+			.expect("dictated");
+		assert_eq!(doc.view().text, format!("Before. {tidied} After."));
+		let layer = doc.transcript_layer();
+		let end = "Before. ".len() + tidied.len();
+		doc.dictate(end, "Uh, no.", Some("\"No.\""), layer, 2)
+			.expect("dictated");
+		assert_eq!(doc.view().text, format!("Before. {tidied} \"No.\" After."));
+
+		let named: Vec<String> = doc.view().layers.into_iter().map(|l| l.label).collect();
+		assert_eq!(named[1..], ["Transcript", "Fillers", "Tidied"]);
+		let top = *doc.stack().last().expect("a layer");
+		doc.change_state(top, false, false).expect("unapplied");
+		assert_eq!(doc.view().text, format!("Before. {heard} No. After."));
+	}
+
+	// spec: DIC#tidying-with-a-model
+	#[test]
+	fn a_part_can_be_the_first_with_fillers_or_to_be_tidied() {
+		for (first, second) in [("One two.", "Um, three."), ("Um, one.", "Two.")] {
+			let mut doc = Document::new();
+			let tidy = |said: &str| format!("\"{}\"", spoken(said));
+			doc.dictate(0, first, Some(&tidy(first)), None, 1)
+				.expect("dictated");
+			let end = doc.view().text.chars().count();
+			let layer = doc.transcript_layer();
+			let ops = doc
+				.dictate(end, second, Some(&tidy(second)), layer, 2)
+				.expect("dictated");
+			assert!(!ops.is_empty());
+			let expected = format!("{} {}", tidy(first), tidy(second));
+			assert_eq!(doc.view().text, expected);
+			let saved = Document::restore(&doc.save().expect("saved")).expect("restored");
+			assert_eq!(saved.view(), doc.view());
+		}
+	}
+
 	fn marked(doc: &mut Document, at: usize, spoken: &[(&str, Option<AsideKind>)]) {
 		let transcript: Vec<_> = spoken.iter().map(|(s, _)| *s).collect();
 		let transcript = transcript.join(" ");
@@ -524,7 +631,8 @@ mod tests {
 				})
 			})
 			.collect();
-		doc.dictate(at, &transcript, None, 1).expect("dictated");
+		doc.dictate(at, &transcript, None, None, 1)
+			.expect("dictated");
 		// What is written before the marks are ready moves the transcript.
 		doc.type_change(at, at, "So. ", 2, None).expect("typed");
 		let ops = doc.mark_asides(&transcript, &marks, 3).expect("marked");
@@ -595,17 +703,17 @@ mod tests {
 		let mut doc = Document::new();
 		doc.type_change(0, 0, "Before. After.", 0, None)
 			.expect("typed");
-		doc.dictate(8, "One.", None, 1).expect("dictated");
+		doc.dictate(8, "One.", None, None, 1).expect("dictated");
 		let layer = doc.transcript_layer();
 		assert_eq!(doc.view().text, "Before. One. After.");
 		doc.type_change(0, 6, "Then", 2, None).expect("typed");
-		doc.dictate(11, "Um, two, uh, three.", layer, 3)
+		doc.dictate(11, "Um, two, uh, three.", None, layer, 3)
 			.expect("dictated");
 		assert_eq!(doc.view().text, "Then. One. Two three. After.");
 		let end = "Then. One. Two three. ".len();
 		doc.type_change(end - 1, end - 1, " Mine.", 4, None)
 			.expect("typed");
-		doc.dictate(end - 1, "Um, four.", layer, 5)
+		doc.dictate(end - 1, "Um, four.", None, layer, 5)
 			.expect("dictated");
 		assert_eq!(doc.view().text, "Then. One. Two three. Four. Mine. After.");
 		assert_eq!(doc.transcript_layer(), layer);
@@ -635,7 +743,7 @@ mod tests {
 		assert_eq!(areas(&doc)[0].1, ["Four."]);
 
 		// Another recording starts its own.
-		doc.dictate(0, "Five.", None, 7).expect("dictated");
+		doc.dictate(0, "Five.", None, None, 7).expect("dictated");
 		assert_ne!(doc.transcript_layer(), layer);
 
 		doc.undo_edit()
@@ -687,6 +795,18 @@ mod tests {
 	}
 
 	proptest! {
+		// spec: DIC#tidying-with-a-model
+		#[test]
+		fn a_transcript_ends_up_as_it_was_tidied(
+			said in "[A-Za-zé.,?! ]{1,24}(um, )?[a-z. ]{0,12}",
+			tidied in "[A-Za-zé.,?!\" ]{0,40}",
+		) {
+			prop_assume!(!said.trim().is_empty());
+			let mut doc = Document::new();
+			doc.dictate(0, &said, Some(&tidied), None, 1).expect("dictated");
+			prop_assert_eq!(doc.view().text, tidied.trim());
+		}
+
 		// spec: DIC#fillers
 		#[test]
 		fn only_fillers_go(parts in prop::collection::vec(

@@ -4,7 +4,7 @@
 pub use crate::{
 	atoms::AtomId,
 	classified::{Classified, Clipping},
-	dictation::{Aside, AsideKind, sentences},
+	dictation::{Aside, AsideKind, sentences, spoken},
 	document::{Branch, BranchId, Document, ForkOrigin, Refusal, State},
 	edit::Side,
 	format::{Dressed, NamedStyle, Styled, StyledBy},
