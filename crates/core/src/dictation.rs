@@ -68,7 +68,9 @@ pub fn sentences(transcript: &str) -> Vec<Range<usize>> {
 			.skip_while(|c| matches!(c, '"' | '”' | '\'' | '’' | ')'));
 		// Trailing off isn't the end of one.
 		let trails = end.clone().take(2).filter(|&&c| c == '.').count() == 2;
-		if apart && !trails && end.next().is_some_and(|&c| matches!(c, '.' | '?' | '!')) {
+		// The number of something in a list goes with it.
+		let number = i > first && chars[first..i].iter().all(char::is_ascii_digit);
+		if apart && !trails && !number && end.next().is_some_and(|&c| matches!(c, '.' | '?' | '!')) {
 			sentences.push(first..i + 1);
 			start = None;
 		}
@@ -491,6 +493,19 @@ mod tests {
 			"\"Go.\"",
 			"At 3.5 or so",
 		];
+		assert_eq!(found, expected);
+	}
+
+	// spec: DIC#what-isnt-the-text
+	#[test]
+	fn the_number_of_something_in_a_list_goes_with_it() {
+		let text = "Two of them. 3. In speed, 1. It was in 2005. No.";
+		let chars: Vec<char> = text.chars().collect();
+		let found: Vec<String> = sentences(text)
+			.into_iter()
+			.map(|s| chars[s].iter().collect())
+			.collect();
+		let expected = ["Two of them.", "3. In speed, 1.", "It was in 2005.", "No."];
 		assert_eq!(found, expected);
 	}
 

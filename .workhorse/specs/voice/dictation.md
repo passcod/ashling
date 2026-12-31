@@ -144,6 +144,7 @@ Where it can, the editor MUST have each sentence of a transcript sorted by an AI
 | correction | replaces the wording they just said | "Retakes" |
 | retake | says a phrase again to get it right | "Retakes" |
 
+The number of something in a list, such as "3.", is not a sentence of its own.
 Sentences next to each other that are marked in the same layer MUST make one area.
 A document has at most one layer of each name for this: later transcripts are marked in the one it has.
 
