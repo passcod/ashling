@@ -1,0 +1,245 @@
+import type { Tokenizer } from "@huggingface/tokenizers";
+import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
+import * as ort from "onnxruntime-web/webgpu";
+import { fromHalf } from "../recognition/half.js";
+import { json, session, tokenizer } from "../recognition/runner.js";
+import type { Files } from "../recognition/store.js";
+import { Edits } from "./edits.js";
+import { prompt, sections } from "./prompt.js";
+import { Table } from "./table.js";
+import { type Place, outputs, places } from "./weights.js";
+
+const EMBED = "onnx/embed_tokens_q4f16.onnx";
+const DECODER = "onnx/decoder_model_merged_q4f16.onnx";
+const TABLE = "model_embed_tokens_weight";
+const TABLE_BY_LAYER = "model_embed_tokens_per_layer_weight";
+
+/** How much of the prompt to read at once. */
+const AT_ONCE = 128;
+/** How many of the likeliest tokens to look through for one that may come next. */
+const LIKELIEST = 24;
+/**
+ * How much likelier than it seems to take a name to be in place of a word with a capital, and a
+ * quotation mark, as the model holds on to what was heard. More makes names of words that aren't.
+ */
+const NAME = 6;
+const QUOTE = 3;
+/** How many tokens before a new one decide how it's written. */
+const CONTEXT = 4;
+
+interface Shape {
+  hidden_size: number;
+  hidden_size_per_layer_input: number;
+  num_hidden_layers: number;
+}
+
+type Cache = Record<string, Tensor>;
+
+/** Where the largest of some 16-bit floats are, from their bits, the largest first. */
+export function likeliest(halves: Uint16Array, count: number): number[] {
+  const order = (i: number) => (halves[i]! & 0x8000 ? -(halves[i]! & 0x7fff) : halves[i]!);
+  const found: number[] = [];
+  let least = -Infinity;
+  for (let i = 0; i < halves.length; i += 1) {
+    const here = order(i);
+    if (found.length === count && here <= least) continue;
+    let at = found.length;
+    while (at > 0 && order(found[at - 1]!) < here) at -= 1;
+    found.splice(at, 0, i);
+    if (found.length > count) found.pop();
+    least = order(found.at(-1)!);
+  }
+  return found;
+}
+
+/** Gemma 4: a language model, which only gets to choose between permitted changes to a text. */
+export class Gemma {
+  static readonly parts = 2;
+  private readonly end: Set<number>;
+
+  private constructor(
+    private readonly table: Table,
+    private readonly byLayer: Table,
+    private readonly language: InferenceSession,
+    private readonly shape: Shape,
+    private readonly tokens: Tokenizer,
+  ) {
+    this.end = new Set(["<turn|>", "<eos>"].flatMap((token) => this.encode(token)));
+  }
+
+  static async load(files: Files, loading: (part: number) => void): Promise<Gemma> {
+    const { text_config: shape } = (await json(files, "config.json")) as { text_config: Shape };
+    loading(1);
+    const read = async (name: string) => new Uint8Array(await (await files(name)).arrayBuffer());
+    const found = places(await read(EMBED));
+    const rows = await files(`${EMBED}_data`);
+    const place = (name: string): Place => {
+      const at = found.get(name);
+      if (!at) throw new Error(`The model has no ${name}.`);
+      return at;
+    };
+    const table = (name: string, width: number, each: number) =>
+      new Table(
+        rows,
+        place(`${name}_quant`),
+        place(`${name}_scales`),
+        place(`${name}_zp`),
+        width,
+        Math.sqrt(each),
+      );
+    const { hidden_size: width, hidden_size_per_layer_input: each } = shape;
+    const all = each * shape.num_hidden_layers;
+    const tokens = await tokenizer(files);
+    loading(2);
+    const language = await session(files, DECODER, {
+      weights: `${DECODER}_data`,
+      stays: outputs(await read(DECODER)).filter((name) => name.startsWith("present")),
+    });
+    return new Gemma(
+      table(TABLE, width, width),
+      table(TABLE_BY_LAYER, all, each),
+      language,
+      shape,
+      tokens,
+    );
+  }
+
+  async release(): Promise<void> {
+    await this.language.release();
+  }
+
+  private encode(text: string): number[] {
+    return this.tokens.encode(text, { add_special_tokens: false }).ids;
+  }
+
+  private decode(tokens: number[]): string {
+    return tokens.length > 0 ? this.tokens.decode(tokens, { skip_special_tokens: false }) : "";
+  }
+
+  // spec: DIC#tidying-with-a-model
+  /**
+   * A text with its quotation marks, names and stray stops seen to, and otherwise as it was.
+   * `through` is told how much of it is done, in characters.
+   */
+  async tidy(text: string, names: string[], through: (done: number) => void): Promise<string> {
+    let tidied = "";
+    let done = 0;
+    for (const section of sections(text)) {
+      const body = section.trimEnd();
+      if (body) {
+        const before = done;
+        // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
+        tidied += await this.write(body, names, (written) => through(before + written));
+      }
+      tidied += section.slice(body.length);
+      done += section.length;
+      through(done);
+    }
+    return tidied;
+  }
+
+  private async write(
+    text: string,
+    names: string[],
+    through: (written: number) => void,
+  ): Promise<string> {
+    const edits = new Edits(text, names);
+    let cache = this.empty();
+    let read = 0;
+    let input = this.encode(prompt(text, names));
+    const written: number[] = [];
+    try {
+      for (;;) {
+        let logits: Tensor | undefined;
+        for (let at = 0; at < input.length; at += AT_ONCE) {
+          const some = input.slice(at, at + AT_ONCE);
+          logits?.dispose();
+          // oxlint-disable-next-line no-await-in-loop -- each goes on from the one before
+          [logits, cache] = await this.step(some, read, cache);
+          read += some.length;
+        }
+        input = this.choose(logits!, edits, written);
+        if (input.length === 0) return edits.written;
+        written.push(...input);
+        through(Math.min(text.length, edits.written.length));
+      }
+    } finally {
+      for (const tensor of Object.values(cache)) tensor.dispose();
+    }
+  }
+
+  /** The likeliest tokens to write next that make a permitted change, or none at the end. */
+  private choose(logits: Tensor, edits: Edits, written: number[]): number[] {
+    const { buffer, byteOffset, length } = logits.data as Uint16Array;
+    const bits = new Uint16Array(buffer, byteOffset, length);
+    const context = written.slice(-CONTEXT);
+    const before = this.decode(context);
+    let best: { token: number; more: string; score: number } | undefined;
+    const offered = edits.offers().map((name) => this.encode(name)[0]!);
+    for (const token of new Set([...likeliest(bits, LIKELIEST), ...offered])) {
+      let score = fromHalf(bits[token]!);
+      if (this.end.has(token)) {
+        if (edits.done && score > (best?.score ?? -Infinity)) best = { token, more: "", score };
+        continue;
+      }
+      const after = this.decode([...context, token]);
+      if (!after.startsWith(before)) continue;
+      const more = after.slice(before.length);
+      const outlook = edits.consider(more);
+      if (!outlook) continue;
+      const { replacing, quoting } = outlook;
+      if (replacing && /^\p{Lu}/u.test(replacing)) score += NAME;
+      if (quoting) score += QUOTE;
+      if (score > (best?.score ?? -Infinity)) best = { token, more, score };
+    }
+    if (best && !best.more) return [];
+    if (best && edits.take(best.more)) return [best.token];
+    // It would rather do something else, so it gets the text as it is.
+    const rest = edits.rest();
+    if (!rest) return [];
+    edits.take(rest);
+    return this.encode(rest);
+  }
+
+  private empty(): Cache {
+    return Object.fromEntries(
+      this.language.inputMetadata
+        .filter((input) => input.name.startsWith("past_key_values"))
+        .map((input) => {
+          const shape = input.isTensor ? input.shape : [];
+          const [, heads, , size] = shape as [unknown, number, unknown, number];
+          return [input.name, new ort.Tensor("float16", new Uint16Array(0), [1, heads, 0, size])];
+        }),
+    );
+  }
+
+  private async step(tokens: number[], read: number, cache: Cache): Promise<[Tensor, Cache]> {
+    const { hidden_size: width, hidden_size_per_layer_input: each } = this.shape;
+    const [embeds, byLayer] = await Promise.all([
+      this.table.lookUp(tokens),
+      this.byLayer.lookUp(tokens),
+    ]);
+    const count = tokens.length;
+    const all = read + count;
+    const places64 = BigInt64Array.from(tokens, (_, i) => BigInt(read + i));
+    const { logits, ...present } = await this.language.run({
+      ...cache,
+      inputs_embeds: new ort.Tensor("float32", embeds, [1, count, width]),
+      per_layer_inputs: new ort.Tensor("float32", byLayer, [
+        1,
+        count,
+        this.shape.num_hidden_layers,
+        each,
+      ]),
+      attention_mask: new ort.Tensor("int64", new BigInt64Array(all).fill(1n), [1, all]),
+      position_ids: new ort.Tensor("int64", places64, [1, count]),
+      num_logits_to_keep: new ort.Tensor("int64", BigInt64Array.of(1n), []),
+    });
+    for (const tensor of Object.values(cache)) tensor.dispose();
+    const next = Object.entries(present).map(([name, tensor]) => [
+      name.replace("present", "past_key_values"),
+      tensor,
+    ]);
+    return [logits!, Object.fromEntries(next) as Cache];
+  }
+}

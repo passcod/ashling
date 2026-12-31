@@ -4,7 +4,7 @@ export interface ModelFile {
   size: number;
 }
 
-/** A model that the server has for recognising speech in the browser. */
+/** A model that the server has for recognising speech in the browser, or tidying it. */
 export interface Model {
   name: string;
   version: string;
@@ -13,6 +13,11 @@ export interface Model {
 
 export function sizeOf(model: Model): number {
   return model.files.reduce((sum, file) => sum + file.size, 0);
+}
+
+/** Whether a model tidies what was recognised, rather than recognising speech. */
+export function tidies({ name }: Model): boolean {
+  return name.startsWith("gemma-");
 }
 
 export interface Transcribed {
@@ -44,6 +49,7 @@ export type Asked =
       /** Whether it can be left out when there's something else to do. */
       preview: boolean;
     }
+  | { ask: "tidy"; id: number; model: Model; text: string; names: string }
   /** Lets go of every model but these. */
   | { ask: "keep"; id: number; models: string[] }
   | { ask: "delete"; id: number };
@@ -55,4 +61,6 @@ export type Answered =
   | { id: number; arrived: number }
   /** Which part of a model is being loaded, from 1, and of how many. */
   | { id: number; part: number; parts: number }
-  | { id: number; progress: Progress };
+  | { id: number; progress: Progress }
+  /** How much of a text is tidied, from 0 to 1. */
+  | { id: number; tidied: number };

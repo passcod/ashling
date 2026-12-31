@@ -1,13 +1,15 @@
 import runtime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url&no-inline";
 import * as ort from "onnxruntime-web/webgpu";
 import { RATE } from "../listening/sound.js";
-import type { Answered, Asked, Model } from "./models.js";
+import { Gemma } from "../tidying/gemma.js";
 import { Cohere } from "./cohere.js";
+import { type Answered, type Asked, type Model, tidies } from "./models.js";
 import { Qwen } from "./qwen.js";
-import type { Runner } from "./runner.js";
+import { Runner } from "./runner.js";
 import { clear, files, own } from "./store.js";
 
-type Job = Extract<Asked, { ask: "transcribe" }>;
+type Job = Extract<Asked, { ask: "transcribe" | "tidy" }>;
+type Loaded = Runner | Gemma;
 
 const page = self as unknown as {
   postMessage(answer: Answered): void;
@@ -20,7 +22,7 @@ function tell(answer: Answered): void {
 }
 
 /** Models that are loaded, or being loaded, by name. */
-const loaded = new Map<string, Promise<Runner>>();
+const loaded = new Map<string, Promise<Loaded>>();
 const jobs: Job[] = [];
 let working: Promise<void> | undefined;
 let loading: Promise<unknown> = Promise.resolve();
@@ -29,7 +31,7 @@ function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function start(model: Model, id: number): Promise<Runner> {
+async function start(model: Model, id: number): Promise<Loaded> {
   const base = new URL("../../api/", self.location.href).href;
   let told = 0;
   const kept = await files(model, base, (arrived) => {
@@ -42,11 +44,14 @@ async function start(model: Model, id: number): Promise<Runner> {
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmBinary = await own(new URL(runtime, self.location.href).href);
   }
+  if (tidies(model)) {
+    return Gemma.load(kept, (part) => tell({ id, part, parts: Gemma.parts }));
+  }
   const Kind = model.name.startsWith("cohere-") ? Cohere : Qwen;
   return Kind.load(kept, (part) => tell({ id, part, parts: Kind.parts }));
 }
 
-function load(model: Model, id: number): Promise<Runner> {
+function load(model: Model, id: number): Promise<Loaded> {
   let ready = loaded.get(model.name);
   if (!ready) {
     ready = loading.then(() => start(model, id));
@@ -57,34 +62,52 @@ function load(model: Model, id: number): Promise<Runner> {
 }
 
 function next(): Job | undefined {
-  const at = jobs.findIndex((job) => !job.preview);
+  const at = jobs.findIndex((job) => job.ask === "tidy" || !job.preview);
   return jobs.splice(Math.max(0, at), 1)[0];
+}
+
+async function tidy({ id, model, text, names }: Extract<Job, { ask: "tidy" }>): Promise<void> {
+  const loadedModel = await load(model, id);
+  if (loadedModel instanceof Runner) throw new Error(`${model.name} can't tidy a text.`);
+  const began = performance.now();
+  const expected = names
+    .split("\n")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const tidied = await loadedModel.tidy(text, expected, (done) =>
+    tell({ id, tidied: done / text.length }),
+  );
+  tell({ id, done: { text: tidied, took: performance.now() - began, length: 0 } });
+}
+
+async function transcribe(job: Extract<Job, { ask: "transcribe" }>): Promise<void> {
+  const { id, model, sound, names, preview } = job;
+  const runner = await load(model, id);
+  if (!(runner instanceof Runner)) throw new Error(`${model.name} can't recognise speech.`);
+  const began = performance.now();
+  const length = (sound.length / RATE) * 1000;
+  const text = await runner.transcribe(
+    sound,
+    names,
+    () => !preview || jobs.length === 0,
+    (heard, samples) => {
+      if (preview) return;
+      const through = (samples / RATE) * 1000;
+      const took = performance.now() - began;
+      tell({ id, progress: { text: heard, through, length, took } });
+    },
+  );
+  const took = performance.now() - began;
+  tell({ id, done: text === undefined ? undefined : { text, took, length } });
 }
 
 async function work(): Promise<void> {
   for (let job; (job = next());) {
-    const { id, model, sound, names, preview } = job;
     try {
-      // oxlint-disable no-await-in-loop -- there's only one graphics processor
-      const runner = await load(model, id);
-      const began = performance.now();
-      const length = (sound.length / RATE) * 1000;
-      const text = await runner.transcribe(
-        sound,
-        names,
-        () => !preview || jobs.length === 0,
-        (heard, samples) => {
-          if (preview) return;
-          const through = (samples / RATE) * 1000;
-          const took = performance.now() - began;
-          tell({ id, progress: { text: heard, through, length, took } });
-        },
-      );
-      // oxlint-enable no-await-in-loop
-      const took = performance.now() - began;
-      tell({ id, done: text === undefined ? undefined : { text, took, length } });
+      // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
+      await (job.ask === "tidy" ? tidy(job) : transcribe(job));
     } catch (error) {
-      tell({ id, failed: why(error) });
+      tell({ id: job.id, failed: why(error) });
     }
   }
   working = undefined;
@@ -100,7 +123,7 @@ async function keep(models: string[]): Promise<void> {
 
 page.addEventListener("message", ({ data }) => {
   const { id } = data;
-  if (data.ask === "transcribe") {
+  if (data.ask === "transcribe" || data.ask === "tidy") {
     jobs.push(data);
     working ??= work();
     return;

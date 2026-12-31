@@ -35,3 +35,11 @@ export function largest(halves: Uint16Array): number {
   }
   return at;
 }
+
+/** A 16-bit float from its bits. */
+export function fromHalf(half: number): number {
+  const exponent = (half >>> 10) & 0x1f;
+  const fraction = half & 0x3ff;
+  const size = exponent ? (1 + fraction / 1024) * 2 ** (exponent - 15) : fraction * 2 ** -24;
+  return half & 0x8000 ? -size : size;
+}

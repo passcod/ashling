@@ -24,3 +24,13 @@ export function RecognitionProgress(props: { progress: Progress }) {
     </div>
   );
 }
+
+// spec: DIC#tidying-with-a-model
+export function TidyingProgress(props: { share: number }) {
+  return (
+    <div class="recognising">
+      <progress aria-label="How much is tidied" max={1} value={props.share} />
+      <span class="hint">Tidying, {Math.floor(props.share * 100)}% done</span>
+    </div>
+  );
+}

@@ -13,9 +13,11 @@ export interface Choices extends Pace {
   preview: string;
   /** For what goes in the text. */
   text: string;
+  /** What tidies that: the name of a model, or `NONE`. */
+  tidy: string;
 }
 
-const USUAL: Choices = { preview: SERVICE, text: SERVICE, every: 2, window: 15 };
+const USUAL: Choices = { preview: SERVICE, text: SERVICE, tidy: NONE, every: 2, window: 15 };
 
 export function recall(): Choices {
   try {
@@ -35,6 +37,6 @@ export function sends({ preview, text }: Choices): boolean {
 }
 
 /** The models that are needed. */
-export function needed({ preview, text }: Choices): string[] {
-  return [...new Set([preview, text])].filter((name) => name !== SERVICE && name !== NONE);
+export function needed({ preview, text, tidy }: Choices): string[] {
+  return [...new Set([preview, text, tidy])].filter((name) => name !== SERVICE && name !== NONE);
 }

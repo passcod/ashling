@@ -9,6 +9,7 @@ interface Meanwhile {
   arrived?: (bytes: number) => void;
   loading?: (part: number, parts: number) => void;
   progress?: (progress: Progress) => void;
+  tidied?: (share: number) => void;
 }
 
 interface Waiting extends Meanwhile {
@@ -36,6 +37,10 @@ function begin(): Worker {
     }
     if ("progress" in data) {
       asker?.progress?.(data.progress);
+      return;
+    }
+    if ("tidied" in data) {
+      asker?.tidied?.(data.tidied);
       return;
     }
     waiting.delete(data.id);
@@ -117,4 +122,16 @@ export function transcribe(
   progress: (progress: Progress) => void,
 ): Promise<Transcribed | undefined> {
   return ask({ ask: "transcribe", model, sound, names, preview }, { progress });
+}
+
+/** Tidies what was recognised. `tidied` is told how much of it is, from 0 to 1. */
+export async function tidy(
+  model: Model,
+  text: string,
+  names: string,
+  tidied: (share: number) => void,
+): Promise<Transcribed> {
+  const done = await ask({ ask: "tidy", model, text, names }, { tidied });
+  if (!done) throw new Error(`${model.name} gave nothing.`);
+  return done;
 }
