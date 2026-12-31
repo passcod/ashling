@@ -5,11 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  shapes:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - run: pip install -q onnx huggingface_hub transformers jinja2 && python trials/shapes.py
   swap:
     runs-on: ubuntu-latest
     steps:

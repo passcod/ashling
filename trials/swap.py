@@ -51,7 +51,7 @@ os.makedirs(a.to + "/lm", exist_ok=True)
 # The language model, whose weights are in a file of their own.
 lm = onnx.load(get(BUILD, "lm/model.onnx", revision=REV), load_external_data=False)
 data_from = get(BUILD, "lm/model.onnx.data", revision=REV)
-shutil.copy(data_from, a.to + "/lm/model.onnx.data"); shutil.copy(get(BUILD, "lm/model.onnx", revision=REV), a.to + "/lm/model.onnx")
+shutil.copyfile(data_from, a.to + "/lm/model.onnx.data"); shutil.copyfile(get(BUILD, "lm/model.onnx", revision=REV), a.to + "/lm/model.onnx")
 data = np.memmap(a.to + "/lm/model.onnx.data", np.uint8, "r+")
 at = {}
 for i in lm.graph.initializer:
