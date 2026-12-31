@@ -406,6 +406,10 @@ impl Document {
 			});
 			let split = split.iter().filter(|(layer, _)| *layer == change.layer);
 			change.after.extend(split.map(|(_, bounds)| *bounds));
+			let all = std::mem::take(&mut change.after);
+			change.after = all
+				.into_iter()
+				.fold(Vec::new(), |others, b| self.joined(b, others));
 			change.after.sort_by_key(|b| self.atoms.index(b.start));
 			let Content::Floating { areas } = &mut self.layer_mut(change.layer).content else {
 				unreachable!("floating layer")
@@ -414,6 +418,31 @@ impl Document {
 		}
 		changes.retain(|c| c.before != c.after);
 		changes
+	}
+
+	/// Areas with another among them, made one with those it overlaps.
+	// spec: LYR#merging-within-a-layer
+	fn joined(&self, mut area: Bounds, mut others: Vec<Bounds>) -> Vec<Bounds> {
+		let index = |a: AtomId| self.atoms.index(a);
+		loop {
+			let before = others.len();
+			others.retain(|b| {
+				if index(b.end) < index(area.start) || index(area.end) < index(b.start) {
+					return true;
+				}
+				if index(b.start) < index(area.start) {
+					area.start = b.start;
+				}
+				if index(b.end) > index(area.end) {
+					area.end = b.end;
+				}
+				false
+			});
+			if others.len() == before {
+				others.push(area);
+				return others;
+			}
+		}
 	}
 
 	// spec: EDT#declaring-areas
@@ -503,7 +532,8 @@ impl Document {
 				}
 				let before = areas.clone();
 				drop(ctx);
-				kept.push(Bounds { start, end });
+				// Those that mark nothing now may again, so they can't be left inside it either.
+				let mut kept = self.joined(Bounds { start, end }, kept);
 				kept.sort_by_key(|b| self.atoms.index(b.start));
 				let edit = Edit {
 					floating: vec![FloatingChange {
@@ -766,13 +796,9 @@ impl Document {
 			// spec: EDT#undo-and-redo
 			let mut restored: Vec<Bounds> = areas.iter().copied().filter(|b| !gone(b)).collect();
 			for b in to.iter().filter(|b| !from.contains(b)) {
-				let (start, end) = (self.atoms.index(b.start), self.atoms.index(b.end));
-				let covered = restored
-					.iter()
-					.any(|r| self.atoms.index(r.start) <= start && self.atoms.index(r.end) >= end);
-				if !covered {
-					restored.push(*b);
-				}
+				let (back, joined) = restored.into_iter().partition(|r| r != b && to.contains(r));
+				restored = back;
+				restored.extend(self.joined(*b, joined));
 			}
 			restored.sort_by_key(|b| self.atoms.index(b.start));
 			self.layer_mut(change.layer).content = Content::Floating { areas: restored };

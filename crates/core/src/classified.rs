@@ -338,6 +338,20 @@ mod tests {
 		is(&areas(&doc), &[("Notes", &["One. Two. Three."])]);
 	}
 
+	// spec: EDT#undo-and-redo
+	#[test]
+	fn a_classification_brought_back_joins_what_overlaps_it() {
+		for (from, to, joined) in [(8, 14, "Two. Thre"), (0, 7, "One. Two."), (6, 8, "Two.")] {
+			let mut doc = written("One. Two. Three.");
+			let notes = cover(&mut doc, Some("Notes"), 5, 9);
+			doc.unclassify_area(5, 5, notes, 1).expect("unclassified");
+			doc.declare_area(from, to, Some(notes), None, 1)
+				.expect("declared");
+			doc.undo_edit().expect("undone");
+			is(&areas(&doc), &[("Notes", &[joined])]);
+		}
+	}
+
 	// spec: EDT#copying-and-pasting
 	#[test]
 	fn plain_text_pasted_over_classified_text_is_not_classified() {
