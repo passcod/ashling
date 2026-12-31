@@ -71,7 +71,7 @@ enum Command {
 		#[command(flatten)]
 		storage: Storage,
 	},
-	/// Copy the models that browsers can recognise speech with to the bucket, about 2.2 GB, except
+	/// Copy the models that browsers can recognise speech with to the bucket, about 3.7 GB, except
 	/// what is there already.
 	FetchModels {
 		/// Where Hugging Face is, or something standing in for it.

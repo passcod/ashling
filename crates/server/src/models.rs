@@ -34,23 +34,32 @@ struct Published {
 	repository: &'static str,
 	/// The commit, so that what is published can't change what is run.
 	version: &'static str,
+	/// What browsers need of it, and its licence, which has to go wherever they do.
+	files: &'static [&'static str],
 }
 
-const PUBLISHED: [Published; 2] = [
+const PUBLISHED: [Published; 3] = [
 	Published {
 		name: "qwen3-asr-0.6b",
 		repository: "danyalmalik/Qwen3-ASR-0.6B-ONNX-WebGPU",
 		version: "c2726734e3517767a0764d7e89703fe24a8f039c",
+		files: QWEN,
 	},
 	Published {
 		name: "qwen3-asr-1.7b",
 		repository: "danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU",
 		version: "f7ece79fec3493330534cb818f43fbff4b9deb24",
+		files: QWEN,
+	},
+	Published {
+		name: "cohere-transcribe-2",
+		repository: "danyalmalik/Cohere-Transcribe-2-ONNX-WebGPU",
+		version: "7a19d44abc48dff23bbb90e75f784c6ca5c517ab",
+		files: COHERE,
 	},
 ];
 
-/// What browsers need of each, and its licence, which has to go wherever they do.
-const FILES: [&str; 8] = [
+const QWEN: &[&str] = &[
 	"LICENSE",
 	"tokenizer_config.json",
 	"tokenizer.json",
@@ -59,6 +68,16 @@ const FILES: [&str; 8] = [
 	"embed.onnx",
 	"audio.onnx",
 	"lm/model.onnx.data",
+];
+
+const COHERE: &[&str] = &[
+	"LICENSE",
+	"config.json",
+	"tokenizer_config.json",
+	"tokenizer.json",
+	"encoder.onnx",
+	"decoder.onnx",
+	"encoder.onnx.data",
 ];
 
 #[derive(Serialize)]
@@ -88,13 +107,19 @@ async fn list(
 ) -> Result<Json<Vec<Offered>>, Refused> {
 	accounts.signed_in(&jar).await?;
 	let mut offered = Vec::new();
-	for &Published { name, version, .. } in &PUBLISHED {
+	for &Published {
+		name,
+		version,
+		files,
+		..
+	} in &PUBLISHED
+	{
 		let sizes = accounts.0.records.model(name, version).await?;
-		let files = FILES.map(|file| {
+		let files = files.iter().map(|&file| {
 			let size = *sizes.get(file)?;
 			Some(Kept { name: file, size })
 		});
-		if let Some(files) = files.into_iter().collect() {
+		if let Some(files) = files.collect() {
 			offered.push(Offered {
 				name,
 				version,
@@ -113,10 +138,10 @@ async fn file(
 ) -> Result<Response, Refused> {
 	accounts.signed_in(&jar).await?;
 	// Nothing else in the storage can be asked for.
-	let known = PUBLISHED
-		.iter()
-		.any(|model| model.name == name && model.version == version);
-	if !known || !FILES.contains(&file.as_str()) {
+	let known = PUBLISHED.iter().any(|model| {
+		model.name == name && model.version == version && model.files.contains(&file.as_str())
+	});
+	if !known {
 		return Err(MISSING);
 	}
 	let from = headers
@@ -158,10 +183,11 @@ impl Accounts {
 			name,
 			repository,
 			version,
+			files,
 		} in PUBLISHED
 		{
 			let kept = records.model(name, version).await?;
-			for file in FILES {
+			for &file in files {
 				if kept.contains_key(file) {
 					info!("{name} has {file} already");
 					continue;

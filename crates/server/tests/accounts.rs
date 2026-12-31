@@ -995,7 +995,7 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	assert_eq!(asked.lock().expect("lock").len(), first);
 
 	let offered = device.ask(&server, "GET", "/api/models", json!({})).await;
-	assert_eq!(offered.body.as_array().expect("models").len(), 2);
+	assert_eq!(offered.body.as_array().expect("models").len(), 3);
 	let model = &offered.body[0];
 	let folder = format!(
 		"{}/{}",
