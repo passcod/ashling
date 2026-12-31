@@ -1,5 +1,7 @@
 /** The most of a name that can be off for a word to be a mishearing of it. */
 const OFF = 0.62;
+/** The same for words in small letters, which weren't heard as a name. */
+const OFF_SMALL = 0.34;
 /** How many words a name can be heard as, besides as many as it has. */
 const MORE = 1;
 
@@ -56,7 +58,8 @@ export function near(words: string, name: string): boolean {
   const vowel = /^[aeiou]/u;
   const begins =
     heard[0] === expected[0] || (vowel.test(heard) && vowel.test(expected) && heard.length > 2);
-  return begins && apart(heard, expected) / Math.max(heard.length, expected.length) <= OFF;
+  const off = /\p{Lu}/u.test(words) ? OFF : OFF_SMALL;
+  return begins && apart(heard, expected) / Math.max(heard.length, expected.length) <= off;
 }
 
 export interface Mishearing {

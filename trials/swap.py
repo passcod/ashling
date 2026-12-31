@@ -117,18 +117,19 @@ def audio(m, init, swap):
             swap(q, nq); swap(s, ns); seen.update((q, s))
         if n.op_type == "DequantizeLinear":
             q, s = n.input[:2]; x = w(names[q.removesuffix("/int8")])
-            g = x.reshape(-1, 32, *x.shape[1:])
+            axis = next(t.i for t in n.attribute if t.name == "axis"); lead = np.moveaxis(x, axis, 0)
+            g = lead.reshape(-1, 32, *lead.shape[1:])
             os_, oq = nh.to_array(init[s]), nh.to_array(init[q])
             best = None
             for how in ("max/127", "max/128", "signed/-128"):
                 mx = np.abs(g).max(1); far = np.where(g.max(1) > -g.min(1), g.max(1), g.min(1))
                 sc = {"max/127": mx / 127, "max/128": mx / 128, "signed/-128": far / -128}[how].astype(np.float32)
                 for rnd in (np.rint, lambda v: np.floor(v + .5)):
-                    v = np.clip(rnd(g / np.where(sc == 0, 1, sc)[:, None]), -128, 127).astype(np.int8).reshape(x.shape)
-                    d = (v != oq).mean() + (sc.reshape(os_.shape) != os_).mean()
-                    if best is None or (a.check and d < best[0]): best = (d, how, v, sc)
+                    v = np.clip(rnd(g / np.where(sc == 0, 1, sc)[:, None]), -128, 127).astype(np.int8).reshape(lead.shape); v = np.moveaxis(v, 0, axis)
+                    sm = np.moveaxis(sc, 0, axis); assert sm.shape == os_.shape; d = (v != oq).mean() + (sm != os_).mean()
+                    if best is None or (a.check and d < best[0]): best = (d, how, v, sm)
             if a.check: chosen["conv"] = best[1]
-            swap(q, best[2]); swap(s, best[3].reshape(os_.shape)); seen.update((q, s))
+            swap(q, best[2]); swap(s, best[3]); seen.update((q, s))
     for n in init:
         if n in names and n not in seen: swap(n, w(names[n])); seen.add(n)
     return [(n, list(init[n].dims)) for n in init if n not in seen]
@@ -136,7 +137,10 @@ whole("audio.onnx", audio)
 print("ways:", chosen)
 if a.check:
     print("tensors that differ:", len(off))
-    for x in off[:60]: print("  ", *x)
+    for x in off:
+        if not x[0].startswith("model.layers."): print("  ", *x)
+    # A rounding step apart is 1, or 16 or 17 where two numbers are in a byte.
+    assert all(x[1] != "shape" and x[1] < 0.001 and x[2] <= 17 for x in off), "more than rounding"
 for f in ("audio.onnx", "embed.onnx", "lm/model.onnx", "lm/model.onnx.data"):
     h = lambda path: hashlib.sha256(open(path, "rb").read()).hexdigest()
     print(f, os.path.getsize(f"{a.to}/{f}"), h(f"{a.to}/{f}"), "same as published" if a.check and h(f"{a.to}/{f}") == h(get(BUILD, f, revision=REV)) else "")

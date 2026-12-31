@@ -33,6 +33,8 @@ for n, x in I.items():
     if n.endswith("Q8"):
         k = "model.audio_tower.conv_out.weight" if n.startswith("onnx::") else k.removesuffix("/matmul_Q8"); s = I[n.replace("_Q8", "_scales")]
         rel(n, ((x.astype(np.float32) - 128) * s[..., None]).reshape(x.shape[0], -1), w(k))
-    elif n.endswith("/int8"): rel(n, x * np.repeat(I[n.replace("int8", "scale")], 32, 0), w(k.removesuffix("/int8")))
+    elif n.endswith("/int8"):
+        s = I[n.replace("int8", "scale")]; rel(n, x * np.repeat(s, 32, next(a for a in (0, 1) if s.shape[a] * 32 == x.shape[a] and s.shape[1 - a] == x.shape[1 - a])), w(k.removesuffix("/int8")))
     elif "/" not in n and not n.endswith("scales"): rel(n, x, w(k))
 print("worst", sorted(worst, reverse=True)[:12], "of", len(worst)); print("nan", any(np.isnan(e) for e, _ in worst))
+assert max(worst)[0] < 0.15, "too far off"
