@@ -143,17 +143,31 @@ Left for later: speaking into the phone while writing on the computer. Only one 
 ## Recognition on the author's own device
 
 An experiment, for finding out whether a model that runs in the browser is good enough.
-It has Qwen3-ASR, which is open (Apache 2.0), in two sizes, and lets the author mix them with ElevenLabs.
+It has Qwen3-ASR in two sizes, and Cohere Transcribe 2, all open (Apache 2.0), and lets the author mix them with ElevenLabs.
 
 | Model | To download | Word errors on 73 clips of LibriSpeech, in Chrome, as published |
 | --- | --- | --- |
 | Qwen3-ASR 0.6B | 0.7 GB | 4.2% |
 | Qwen3-ASR 1.7B | 1.5 GB | 3.3% |
+| Cohere Transcribe 2 | 1.5 GB | 2.6% |
 
 - These models can't stream. For the preview, the latest sound is gone over again every few seconds, back to the last pause or for as long as is chosen, and the oldest of it is settled when it gets too long.
 - They end whatever they hear in a full stop, so the preview can't say whether a sentence has ended. Passages then end at pauses twice as long.
 - They give no times or probabilities for words.
-- They haven't been tried on the author's recording. Whether they keep "um", false starts and repeats isn't known, and nor is how much naming names helps.
+- Cohere's can be asked to leave in fillers and repeats, and is. It can't be told which names to expect.
+- Other open models lead the rankings, but none can be had for a browser: Odesa 1 Mini would have to be converted, and seems to be a Qwen3-ASR underneath. Ishiki's are 13 and 34 billion parameters.
+
+On the author's recording, compared with ElevenLabs once fillers are left out of both:
+
+| Model | Words that differ | Fillers kept, of 44 | Quotation marks, of 54 | Time, on an Intel Arc B580 |
+| --- | --- | --- | --- | --- |
+| Qwen3-ASR 0.6B | 11.5% | 16 | 2 | 67 s |
+| Qwen3-ASR 1.7B | 7.7% | 0 | 3 | 73 s, in another run |
+
+- That isn't good enough for the text, but may be for the preview. The larger one gave plausible wrong words, such as "sortilege" for "subterfuge".
+- Naming seven names helped the larger Qwen with some of them (Gaoling, Ba Sing Se, Li and most of Meng), but not every time.
+- ElevenLabs isn't always right either: without being told, it wrote "Garding" for Gaoling.
+- How Cohere's does isn't known yet.
 - They need a browser with a graphics processor it can use for this, with 16-bit floats.
 
 If they are good enough, but too slow or too large for a browser:

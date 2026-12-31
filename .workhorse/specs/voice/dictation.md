@@ -96,6 +96,7 @@ The choice is kept in the browser, as it depends on what the device can do.
 
 A model MUST only be offered in a browser that can run it.
 While a model recognises the text, a recording's sound MUST NOT be sent anywhere to be transcribed; while one makes the preview, the sound MUST NOT be sent anywhere for that.
+Where a model can't be told which names to expect, the editor MUST say so.
 The editor MUST NOT use the service in place of a model that fails, and MUST say why it failed.
 Recognising a preview MUST NOT hold up the transcription of a passage by more than the step it is on.
 
