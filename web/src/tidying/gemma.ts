@@ -1,6 +1,7 @@
 import type { Tokenizer } from "@huggingface/tokenizers";
 import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import * as ort from "onnxruntime-web/webgpu";
+import { fromHalf } from "../recognition/half.js";
 import { json, session, tokenizer } from "../recognition/runner.js";
 import type { Files } from "../recognition/store.js";
 import { Edits } from "./edits.js";
@@ -17,6 +18,12 @@ const TABLE_BY_LAYER = "model_embed_tokens_per_layer_weight";
 const AT_ONCE = 128;
 /** How many of the likeliest tokens to look through for one that may come next. */
 const LIKELIEST = 24;
+/**
+ * How much likelier than it seems to take a name to be, as the model holds on to what was heard:
+ * more so for words with a capital, which are names already. And the same for a quotation mark.
+ */
+const NAME = { capital: 6, small: 2.5 };
+const QUOTE = 0;
 /** How many tokens before a new one decide how it's written. */
 const CONTEXT = 4;
 
@@ -167,14 +174,26 @@ export class Gemma {
     const bits = new Uint16Array(buffer, byteOffset, length);
     const context = written.slice(-CONTEXT);
     const before = this.decode(context);
+    let best: { token: number; more: string; score: number } | undefined;
     for (const token of likeliest(bits, LIKELIEST)) {
+      let score = fromHalf(bits[token]!);
+      if (best && score + NAME.capital < best.score) break;
       if (this.end.has(token)) {
-        if (edits.done) return [];
+        if (edits.done && score > (best?.score ?? -Infinity)) best = { token, more: "", score };
         continue;
       }
       const after = this.decode([...context, token]);
-      if (after.startsWith(before) && edits.take(after.slice(before.length))) return [token];
+      if (!after.startsWith(before)) continue;
+      const more = after.slice(before.length);
+      const outlook = edits.consider(more);
+      if (!outlook) continue;
+      const { replacing, quoting } = outlook;
+      if (replacing) score += /^\p{Lu}/u.test(replacing) ? NAME.capital : NAME.small;
+      if (quoting) score += QUOTE;
+      if (score > (best?.score ?? -Infinity)) best = { token, more, score };
     }
+    if (best && !best.more) return [];
+    if (best && edits.take(best.more)) return [best.token];
     // It would rather do something else, so it gets the text as it is.
     const rest = edits.rest();
     if (!rest) return [];

@@ -4,6 +4,10 @@ import type { Place } from "./weights.js";
 /** How many numbers share a scale and a zero. */
 const BLOCK = 32;
 
+function nibble(bytes: Uint8Array, i: number): number {
+  return (bytes[i >> 1]! >> (4 * (i & 1))) & 15;
+}
+
 /**
  * A table with a row of 4-bit numbers for each token, read from its file as it's needed: it's
  * larger than the rest of the model, and only a few rows are ever used.
@@ -33,7 +37,6 @@ export class Table {
       this.part(this.scales, row, blocks * 2),
       this.part(this.zeros, row, blocks / 2),
     ]);
-    const nibble = (bytes: Uint8Array, i: number) => (bytes[i >> 1]! >> (4 * (i & 1))) & 15;
     const [packed, halves, middles] = [
       new Uint8Array(numbers),
       new Uint16Array(scales),

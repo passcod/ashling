@@ -1,11 +1,12 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import { transcribe } from "../account.js";
 import { samplesOf } from "../listening/sound.js";
+import { withoutFillers } from "../pkg/ashling_wasm.js";
 import type { Recording } from "../recordings.js";
 import { NONE, SERVICE } from "./choices.js";
-import { sizeOf } from "./models.js";
+import { type Model, sizeOf, tidies } from "./models.js";
 import type { Recognition } from "./recognition.js";
-import { RecognitionProgress } from "./RecognitionProgress.js";
+import { RecognitionProgress, TidyingProgress } from "./RecognitionProgress.js";
 
 const EVERY = [1, 2, 3, 5, 10];
 const WINDOWS = [10, 15, 20, 30];
@@ -14,6 +15,21 @@ interface Tried {
   by: string;
   took: string;
   text: string;
+}
+
+/** Models to choose from, and those chosen that aren't there. */
+function here(some: Model[], chosen: string[]) {
+  const offered = some.map((m) => ({
+    value: m.name,
+    name: `${m.name} (here, ${(sizeOf(m) / 1e9).toFixed(1)} GB)`,
+  }));
+  const missing = chosen.filter(
+    (name) => ![SERVICE, NONE, ...offered.map((o) => o.value)].includes(name),
+  );
+  return [
+    ...offered,
+    ...[...new Set(missing)].map((name) => ({ value: name, name: `${name}, not available` })),
+  ];
 }
 
 function Choice(props: {
@@ -47,8 +63,19 @@ export function RecognitionSettings(props: {
   called: (recording: Recording) => string;
   sound: (recording: Recording) => Promise<Blob>;
 }) {
-  const { choices, choose, models, states, speeds, recognise, look, clear, progress } =
-    props.recognition;
+  const {
+    choices,
+    choose,
+    models,
+    states,
+    speeds,
+    recognise,
+    look,
+    clear,
+    progress,
+    tidy,
+    tidying,
+  } = props.recognition;
   const [trying, setTrying] = createSignal(false);
   const [tried, setTried] = createSignal<Tried[]>([]);
   const [trouble, setTrouble] = createSignal<string>();
@@ -56,20 +83,13 @@ export function RecognitionSettings(props: {
 
   onSettled(() => void look());
 
-  const recognisers = () => {
-    const offered = models().map((m) => ({
-      value: m.name,
-      name: `${m.name} (here, ${(sizeOf(m) / 1e9).toFixed(1)} GB)`,
-    }));
-    const missing = [choices().preview, choices().text].filter(
-      (name) => ![SERVICE, NONE, ...offered.map((o) => o.value)].includes(name),
-    );
-    return [
-      { value: SERVICE, name: "ElevenLabs" },
-      ...offered,
-      ...[...new Set(missing)].map((name) => ({ value: name, name: `${name}, not available` })),
-    ];
-  };
+  const recognisers = () => [
+    { value: SERVICE, name: "ElevenLabs" },
+    ...here(
+      models().filter((m) => !tidies(m)),
+      [choices().preview, choices().text],
+    ),
+  ];
 
   const attempt = async (action: () => Promise<void>) => {
     setTrouble(undefined);
@@ -79,6 +99,9 @@ export function RecognitionSettings(props: {
       setTrouble(error instanceof Error ? error.message : String(error));
     }
   };
+
+  const add = (by: string, took: number, text: string) =>
+    setTried((all) => [{ by, took: `${(took / 1000).toFixed(1)} s`, text }, ...all]);
 
   const tryIt = async () => {
     const recording = props.recordings.find((r) => r.id === which()) ?? props.recordings[0];
@@ -97,7 +120,9 @@ export function RecognitionSettings(props: {
         [text, took] = [heard?.text ?? "", heard?.took ?? 0];
       }
       const name = by === SERVICE ? "ElevenLabs" : by;
-      setTried((all) => [{ by: name, took: `${(took / 1000).toFixed(1)} s`, text }, ...all]);
+      add(name, took, text);
+      const tidied = await tidy(withoutFillers(text));
+      if (tidied) add(`${name}, tidied`, tidied.took, tidied.text);
     });
     setTrying(false);
   };
@@ -117,6 +142,21 @@ export function RecognitionSettings(props: {
         options={recognisers()}
         choose={(text) => choose({ text })}
       />
+      <Choice
+        label="Tidy the text with"
+        value={choices().tidy}
+        options={[
+          { value: NONE, name: "Nothing" },
+          ...here(models().filter(tidies), [choices().tidy]),
+        ]}
+        choose={(by) => choose({ tidy: by })}
+      />
+      <Show when={choices().tidy !== NONE}>
+        <p class="hint">
+          Adds quotation marks, corrects your names to expect, and joins sentences cut in two. That
+          goes in a layer of its own, and no other word changes.
+        </p>
+      </Show>
       <Show when={models().some((m) => m.name === choices().preview)}>
         <Choice
           label="Go over it every"
@@ -150,6 +190,9 @@ export function RecognitionSettings(props: {
       <Show when={speeds()["text"]}>
         <p class="hint">Last time for the text: {speeds()["text"]}</p>
       </Show>
+      <Show when={speeds()["tidy"]}>
+        <p class="hint">Last time tidying: {speeds()["tidy"]}</p>
+      </Show>
       <Show when={props.recordings.length > 0}>
         <Choice
           label="Try on"
@@ -168,6 +211,9 @@ export function RecognitionSettings(props: {
             <textarea aria-label="Heard so far" readonly rows={6} value={going().text} />
           </>
         )}
+      </Show>
+      <Show when={trying() && tidying() !== undefined}>
+        <TidyingProgress share={tidying() ?? 0} />
       </Show>
       <Show when={models().length > 0}>
         <button onClick={() => attempt(clear)}>Delete downloaded models</button>

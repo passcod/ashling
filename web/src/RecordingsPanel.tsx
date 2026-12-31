@@ -3,7 +3,7 @@ import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
 import { lasting } from "./lasting.js";
 import { SERVICE, sends } from "./recognition/choices.js";
-import { RecognitionProgress } from "./recognition/RecognitionProgress.js";
+import { RecognitionProgress, TidyingProgress } from "./recognition/RecognitionProgress.js";
 import { RecognitionSettings } from "./recognition/RecognitionSettings.js";
 import { type Recording, partial, unsent } from "./recordings.js";
 
@@ -62,6 +62,9 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
           <span>Transcribing… You can keep writing or recording.</span>
           <Show when={recognition.progress()}>
             {(going) => <RecognitionProgress progress={going()} />}
+          </Show>
+          <Show when={recognition.tidying() !== undefined}>
+            <TidyingProgress share={recognition.tidying() ?? 0} />
           </Show>
         </div>
       </Show>

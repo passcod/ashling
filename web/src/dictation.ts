@@ -8,7 +8,7 @@ import type { Preview } from "./listening/live.js";
 import { Remote } from "./listening/remote.js";
 import { after, enough, samplesOf } from "./listening/sound.js";
 import { NARROW } from "./narrow.js";
-import type { Aside, LayerId } from "./pkg/ashling_wasm.js";
+import { type Aside, type LayerId, withoutFillers } from "./pkg/ashling_wasm.js";
 import { NONE, SERVICE, sends } from "./recognition/choices.js";
 import { createRecognition } from "./recognition/recognition.js";
 import type { RecordingSync } from "./recording-sync.js";
@@ -58,8 +58,13 @@ export interface Page {
   sync: RecordingSync;
   editor: () => Editor | undefined;
   signedIn: () => boolean;
-  /** Puts a transcript in the text, in the layer of what `more` is more of. Returns why, if it can't be. */
-  insert: (at: number, transcript: string, more: LayerId | undefined) => string | undefined;
+  /** Puts a transcript in the text, and what it was tidied to, in the layers of what `more` is more of. Returns why, if it can't be. */
+  insert: (
+    at: number,
+    transcript: string,
+    tidied: string | undefined,
+    more: LayerId | undefined,
+  ) => string | undefined;
   /** The layer of the transcript put in last. */
   layer: () => LayerId | undefined;
   /** Marks what isn't meant for the text in a transcript put in. Returns why, if it can't. */
@@ -220,6 +225,16 @@ export function createDictation(page: Page) {
   };
 
   // spec: DIC#putting-a-transcript-in-the-document
+  /** What was said as a model tidies it, or nothing if none does or it can't. */
+  const tidy = async (said: string): Promise<string | undefined> => {
+    try {
+      return (await recognition.tidy(withoutFillers(said)))?.text;
+    } catch (error) {
+      if (!left) setMessage(`The text isn't tidied this time. ${why(error)}`);
+      return undefined;
+    }
+  };
+
   /** Puts in whatever of a transcript isn't in the text yet, or all of it again. */
   const putIn = async (id: string, again: boolean): Promise<void> => {
     const { transcript = "", placed, put } = await know(id);
@@ -227,9 +242,12 @@ export function createDictation(page: Page) {
     const from = placed && !again ? (put ?? letters.length) : 0;
     const rest = letters.slice(from).join("").trim();
     if (left || !rest) return;
+    const tidied = await tidy(rest);
+    // It's with the recording, for the next time.
+    if (left) return;
     const editor = page.editor();
     const at = editor?.held(id) ?? editor?.cursor() ?? 0;
-    const refusal = page.insert(at, rest, again ? undefined : layers.get(id));
+    const refusal = page.insert(at, rest, tidied, again ? undefined : layers.get(id));
     if (refusal !== undefined) throw new Error(`${NOT_PUT_IN} ${refusal}`);
     layers.set(id, page.layer());
     await note(id, { document: page.document, placed: true, put: undefined });

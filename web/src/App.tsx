@@ -124,9 +124,9 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
     editor: () => editor,
     want: (wanted) => (props.session.wanted = wanted),
     signedIn: () => props.sync.signedIn() !== undefined,
-    insert(at, transcript, more) {
+    insert(at, transcript, tidied, more) {
       const now = Date.now();
-      const refusal = props.session.run((core) => core.dictate(at, transcript, more, now));
+      const refusal = props.session.run((core) => core.dictate(at, transcript, tidied, more, now));
       if (refusal) return REFUSALS[refusal] ?? refusal;
       editor?.inserting(at);
       refresh();
