@@ -96,6 +96,7 @@ The choice is kept in the browser, as it depends on what the device can do.
 
 A model MUST only be offered in a browser that can run it.
 While a model recognises the text, a recording's sound MUST NOT be sent anywhere to be transcribed; while one makes the preview, the sound MUST NOT be sent anywhere for that.
+The author MAY choose for what recognises speech not to be told the names to expect, which then are only for [tidying](#tidying-with-a-model) and [reworking](#reworking-with-a-model).
 Where a model can't be told which names to expect, the editor MUST say so.
 Nothing MUST be put down as said where a recording is quiet, nor the names to expect because they were given to the model.
 The editor MUST NOT use the service in place of a model that fails, and MUST say why it failed.
@@ -195,6 +196,10 @@ The number of something in a list, such as "3.", is not a sentence of its own.
 Sentences next to each other that are marked in the same layer MUST make one area.
 A document has at most one layer of each name for this: later transcripts are marked in the one it has.
 One that the author renamed is theirs, and later transcripts are marked in another.
+
+The author MAY choose what sorts them: the service that the server uses, one of the models that run [in the browser](#recognition-in-the-browser), or nothing.
+While a model in the browser does, the text MUST NOT be sent anywhere to be sorted.
+Where recordings are recognised in the browser and the service would still be sent their text, the editor MUST say so.
 
 Marking MUST NOT add, change or remove any text, and nothing the author says MUST be carried out: instructions are for the author, when they edit.
 The AI model MUST only choose between the kinds.

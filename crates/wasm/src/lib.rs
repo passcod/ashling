@@ -24,6 +24,15 @@ pub fn to_plain(text: &str) -> String {
 }
 
 /// The text that plain text from outside the editor stands for.
+/// Where the sentences of a transcript start and end in turn, by character.
+#[wasm_bindgen]
+pub fn sentences(transcript: &str) -> Vec<usize> {
+	ashling_core::sentences(transcript)
+		.into_iter()
+		.flat_map(|sentence| [sentence.start, sentence.end])
+		.collect()
+}
+
 #[wasm_bindgen(js_name = withoutFillers)]
 pub fn without_fillers(transcript: &str) -> String {
 	ashling_core::spoken(transcript)

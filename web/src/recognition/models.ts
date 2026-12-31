@@ -1,3 +1,5 @@
+import type { AsideKind } from "../pkg/ashling_wasm.js";
+
 /** A file of a model, by its name and size in bytes. */
 export interface ModelFile {
   name: string;
@@ -27,6 +29,8 @@ export interface Transcribed {
   length: number;
   /** How many parts of a text were left as they were, as too much of what was made of them was new. */
   left?: number;
+  /** What each sentence is, for sentences that were sorted, or nothing for the text itself. */
+  kinds?: (AsideKind | undefined)[];
 }
 
 /** How far recognising some sound is. Times are in milliseconds. */
@@ -53,6 +57,8 @@ export type Asked =
     }
   /** Tidies a text, or reworks it. */
   | { ask: "tidy" | "rework"; id: number; model: Model; text: string; names: string }
+  /** Tells what isn't meant for the text. Sentences before `start` are only to go by. */
+  | { ask: "sort"; id: number; model: Model; sentences: string[]; start: number }
   /** Lets go of every model but these. */
   | { ask: "keep"; id: number; models: string[] }
   | { ask: "delete"; id: number };
@@ -65,5 +71,5 @@ export type Answered =
   /** Which part of a model is being loaded, from 1, and of how many. */
   | { id: number; part: number; parts: number }
   | { id: number; progress: Progress }
-  /** How much of a text is tidied or reworked, from 0 to 1. */
+  /** How much of a text is tidied, reworked or sorted, from 0 to 1. */
   | { id: number; tidied: number };

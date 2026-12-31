@@ -3,10 +3,12 @@ import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import * as ort from "onnxruntime-web/webgpu";
 import { fromHalf, largest } from "../recognition/half.js";
 import { json, repeated, session, tokenizer } from "../recognition/runner.js";
+import type { AsideKind } from "../pkg/ashling_wasm.js";
 import type { Files } from "../recognition/store.js";
 import { Edits } from "./edits.js";
 import { faithful } from "./faithful.js";
 import { prompt, reworkPrompt, sections } from "./prompt.js";
+import { LETTERS, likeliestRun, passages, question } from "./sorting.js";
 import { Table } from "./table.js";
 import { type Place, outputs, places } from "./weights.js";
 
@@ -174,6 +176,42 @@ export class Gemma {
     return { text: reworked, left };
   }
 
+  // spec: DIC#what-isnt-the-text
+  /**
+   * The kind of each sentence from `start` on, or nothing for those of the text itself. The ones
+   * before are only to go by. `through` is told how many are done.
+   */
+  async sort(
+    sentences: string[],
+    start: number,
+    through: (done: number) => void,
+  ): Promise<(AsideKind | undefined)[]> {
+    const letters = [...LETTERS].map((letter) => this.encode(letter)[0]!);
+    const scores: number[][] = [];
+    for (const { prompt: asked, asked: numbers } of passages(sentences, start)) {
+      // oxlint-disable no-await-in-loop -- there's only one graphics processor
+      const read = this.encode(asked);
+      const { cache } = await this.read(read, 0, this.empty());
+      try {
+        for (const i of numbers) {
+          const after = await this.read(
+            this.encode(question(i, sentences[i]!)),
+            read.length,
+            cache,
+            true,
+          );
+          for (const tensor of Object.values(after.cache)) tensor.dispose();
+          scores.push(letters.map((letter) => fromHalf(after.bits[letter]!)));
+          through(scores.length);
+        }
+      } finally {
+        for (const tensor of Object.values(cache)) tensor.dispose();
+      }
+      // oxlint-enable no-await-in-loop
+    }
+    return likeliestRun(scores);
+  }
+
   /** Changes a text a section at a time, each apart from the space after it. */
   private async each(
     text: string,
@@ -199,25 +237,42 @@ export class Gemma {
   /** Goes on from a prompt with the tokens that `next` makes of what follows, until it's none. */
   private async write(asked: string, next: (bits: Uint16Array) => number[]): Promise<void> {
     let cache = this.empty();
-    let read = 0;
+    let done = 0;
     let input = this.encode(asked);
     try {
       for (;;) {
-        let logits: Tensor | undefined;
-        for (let at = 0; at < input.length; at += AT_ONCE) {
-          const some = input.slice(at, at + AT_ONCE);
-          logits?.dispose();
-          // oxlint-disable-next-line no-await-in-loop -- each goes on from the one before
-          [logits, cache] = await this.step(some, read, cache);
-          read += some.length;
-        }
-        const { buffer, byteOffset, length } = logits!.data as Uint16Array;
-        input = next(new Uint16Array(buffer, byteOffset, length));
+        // oxlint-disable-next-line no-await-in-loop -- each goes on from the one before
+        const read = await this.read(input, done, cache);
+        cache = read.cache;
+        done += input.length;
+        input = next(read.bits);
         if (input.length === 0) return;
       }
     } finally {
       for (const tensor of Object.values(cache)) tensor.dispose();
     }
+  }
+
+  /**
+   * Reads tokens after `done` others, whose cache it lets go of unless it's to `keep` it. Gives what
+   * it makes of the token after them, as the bits of 16-bit floats.
+   */
+  private async read(
+    tokens: number[],
+    done: number,
+    cache: Cache,
+    keep = false,
+  ): Promise<{ bits: Uint16Array; cache: Cache }> {
+    let latest = cache;
+    let logits: Tensor | undefined;
+    for (let at = 0; at < tokens.length; at += AT_ONCE) {
+      logits?.dispose();
+      const some = tokens.slice(at, at + AT_ONCE);
+      // oxlint-disable-next-line no-await-in-loop -- each goes on from the one before
+      [logits, latest] = await this.step(some, done + at, latest, keep && at === 0);
+    }
+    const { buffer, byteOffset, length } = logits!.data as Uint16Array;
+    return { bits: new Uint16Array(buffer, byteOffset, length), cache: latest };
   }
 
   /** The likeliest tokens to write next that make a permitted change, or none at the end. */
@@ -263,7 +318,12 @@ export class Gemma {
     );
   }
 
-  private async step(tokens: number[], read: number, cache: Cache): Promise<[Tensor, Cache]> {
+  private async step(
+    tokens: number[],
+    read: number,
+    cache: Cache,
+    keep: boolean,
+  ): Promise<[Tensor, Cache]> {
     const { hidden_size: width, hidden_size_per_layer_input: each } = this.shape;
     const [embeds, byLayer] = await Promise.all([
       this.table.lookUp(tokens),
@@ -285,7 +345,7 @@ export class Gemma {
       position_ids: new ort.Tensor("int64", places64, [1, count]),
       num_logits_to_keep: new ort.Tensor("int64", BigInt64Array.of(1n), []),
     });
-    for (const tensor of Object.values(cache)) tensor.dispose();
+    if (!keep) for (const tensor of Object.values(cache)) tensor.dispose();
     const next = Object.entries(present).map(([name, tensor]) => [
       name.replace("present", "past_key_values"),
       tensor,
