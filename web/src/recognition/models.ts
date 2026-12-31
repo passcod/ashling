@@ -22,6 +22,16 @@ export interface Transcribed {
   length: number;
 }
 
+/** How far recognising some sound is. Times are in milliseconds. */
+export interface Progress {
+  /** What was heard so far. */
+  text: string;
+  /** How much of the sound is done. */
+  through: number;
+  length: number;
+  took: number;
+}
+
 /** What the page asks of the worker. */
 export type Asked =
   | { ask: "load"; id: number; model: Model }
@@ -42,4 +52,10 @@ export type Asked =
 export type Answered =
   | { id: number; done: Transcribed | undefined }
   | { id: number; failed: string }
-  | { id: number; arrived: number };
+  | { id: number; arrived: number }
+  /** Which part of a model is being loaded, from 1. */
+  | { id: number; part: number }
+  | { id: number; progress: Progress };
+
+/** How many parts a model is loaded in. */
+export const PARTS = 3;

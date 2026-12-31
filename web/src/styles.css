@@ -660,6 +660,17 @@ button.look[aria-pressed="true"] {
   margin: 0.4rem 0;
 }
 
+.recognising {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+}
+
+.recognising progress {
+  accent-color: currentcolor;
+}
+
 .recognition select {
   max-width: 100%;
 }

@@ -1,13 +1,19 @@
 import { models as offered } from "../account.js";
-import type { Answered, Asked, Model, Transcribed } from "./models.js";
+import type { Answered, Asked, Model, Progress, Transcribed } from "./models.js";
 
 /** Where the models last offered are kept, for when the server can't be reached. */
 const MODELS = "ashling-models";
 
-interface Waiting {
+/** What is told of a request before it's done. */
+interface Meanwhile {
+  arrived?: (bytes: number) => void;
+  loading?: (part: number) => void;
+  progress?: (progress: Progress) => void;
+}
+
+interface Waiting extends Meanwhile {
   done: (transcribed: Transcribed | undefined) => void;
   failed: (reason: Error) => void;
-  arrived: ((bytes: number) => void) | undefined;
 }
 
 type Request = Asked extends infer Each ? (Each extends Asked ? Omit<Each, "id"> : never) : never;
@@ -22,6 +28,14 @@ function begin(): Worker {
     const asker = waiting.get(data.id);
     if ("arrived" in data) {
       asker?.arrived?.(data.arrived);
+      return;
+    }
+    if ("part" in data) {
+      asker?.loading?.(data.part);
+      return;
+    }
+    if ("progress" in data) {
+      asker?.progress?.(data.progress);
       return;
     }
     waiting.delete(data.id);
@@ -39,15 +53,12 @@ function begin(): Worker {
   return begun;
 }
 
-function ask(
-  request: Request,
-  arrived?: (bytes: number) => void,
-): Promise<Transcribed | undefined> {
+function ask(request: Request, meanwhile: Meanwhile = {}): Promise<Transcribed | undefined> {
   worker ??= begin();
   asked += 1;
   const id = asked;
   const answer = new Promise<Transcribed | undefined>((done, failed) =>
-    waiting.set(id, { done, failed, arrived }),
+    waiting.set(id, { ...meanwhile, done, failed }),
   );
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker has none
   worker.postMessage({ ...request, id });
@@ -77,10 +88,14 @@ export async function available(): Promise<Model[]> {
 }
 
 /** Gets a model ready, downloading it if need be. */
-export async function load(model: Model, arrived: (bytes: number) => void): Promise<void> {
+export async function load(
+  model: Model,
+  arrived: (bytes: number) => void,
+  loading: (part: number) => void,
+): Promise<void> {
   // Otherwise the browser can delete it when it's short of room.
   await navigator.storage.persist();
-  await ask({ ask: "load", model }, arrived);
+  await ask({ ask: "load", model }, { arrived, loading });
 }
 
 /** Lets go of the memory that other models take. */
@@ -99,6 +114,7 @@ export function transcribe(
   sound: Int16Array<ArrayBuffer>,
   names: string,
   preview: boolean,
+  progress: (progress: Progress) => void,
 ): Promise<Transcribed | undefined> {
-  return ask({ ask: "transcribe", model, sound, names, preview });
+  return ask({ ask: "transcribe", model, sound, names, preview }, { progress });
 }

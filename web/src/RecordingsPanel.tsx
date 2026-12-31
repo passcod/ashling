@@ -1,21 +1,13 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
+import { lasting } from "./lasting.js";
 import { SERVICE, sends } from "./recognition/choices.js";
+import { RecognitionProgress } from "./recognition/RecognitionProgress.js";
 import { RecognitionSettings } from "./recognition/RecognitionSettings.js";
 import { type Recording, partial, unsent } from "./recordings.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-function two(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function lasting(milliseconds: number): string {
-  const seconds = Math.round(milliseconds / 1000);
-  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
-}
 
 function called(recording: Recording): string {
   return recording.name || when.format(recording.at);
@@ -68,6 +60,9 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
       <Show when={transcribing().length > 0}>
         <div class="preview-banner" role="status">
           <span>Transcribing… You can keep writing or recording.</span>
+          <Show when={recognition.progress()}>
+            {(going) => <RecognitionProgress progress={going()} />}
+          </Show>
         </div>
       </Show>
       <For each={[trouble(), message()].filter((m) => m !== undefined)}>

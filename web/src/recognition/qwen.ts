@@ -12,6 +12,8 @@ const AT_ONCE = 128;
 /** The most tokens to write for each second of sound, and besides. */
 const PER_SECOND = 12;
 const BESIDES = 24;
+/** How many tokens to write before telling what they say. */
+const TELL = 8;
 /** How often something has to be repeated for the model to be stuck, and the longest it can be. */
 const STUCK = 8;
 const LONGEST = 20;
@@ -57,15 +59,19 @@ export class Qwen {
     this.end = new Set(["<|im_end|>", "<|endoftext|>"].flatMap((token) => this.encode(token)));
   }
 
-  static async load(files: Files): Promise<Qwen> {
+  /** `loading` is told which part is being loaded, from 1. */
+  static async load(files: Files, loading: (part: number) => void): Promise<Qwen> {
     const json = async (name: string) => JSON.parse(await (await files(name)).text());
     const bytes = async (name: string) => new Uint8Array(await (await files(name)).arrayBuffer());
     const { model } = (await json("lm/genai_config.json")) as { model: Shape };
     const layers = Array.from({ length: model.decoder.num_hidden_layers }, (_, i) => i);
     const gpu = { executionProviders: ["webgpu"] };
     // One at a time, as each is in memory twice while it's loaded.
+    loading(1);
     const audio = await ort.InferenceSession.create(await bytes("audio.onnx"), gpu);
+    loading(2);
     const embed = await ort.InferenceSession.create(await bytes("embed.onnx"), gpu);
+    loading(3);
     const language = await ort.InferenceSession.create(await bytes("lm/model.onnx"), {
       ...gpu,
       externalData: [{ path: "model.onnx.data", data: await files("lm/model.onnx.data") }],
@@ -85,24 +91,37 @@ export class Qwen {
     await Promise.all([this.audio, this.embed, this.language].map((session) => session.release()));
   }
 
-  /** What is said in sound, at `RATE`, or nothing once it isn't `wanted` any more. */
+  /**
+   * What is said in sound, at `RATE`, or nothing once it isn't `wanted` any more.
+   * `heard` is told what that is so far, and how many samples are done.
+   */
   async transcribe(
     sound: Int16Array<ArrayBuffer>,
     names: string,
     wanted: () => boolean,
+    heard: (text: string, through: number) => void,
   ): Promise<string | undefined> {
-    const texts = [];
+    const texts: string[] = [];
+    const joined = (more = "") => [...texts, more].filter(Boolean).join(" ");
+    let through = 0;
+    heard("", 0);
     for (const piece of pieces(sound)) {
       // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
-      const text = await this.hear(piece, names, wanted);
+      const text = await this.hear(piece, names, wanted, (more) => heard(joined(more), through));
       if (text === undefined) return undefined;
       texts.push(text);
+      through += piece.length;
+      heard(joined(), through);
     }
-    return texts.filter(Boolean).join(" ");
+    return joined();
   }
 
   private encode(text: string): number[] {
     return this.tokens.encode(text, { add_special_tokens: false }).ids;
+  }
+
+  private decode(tokens: number[]): string {
+    return this.tokens.decode(tokens, { skip_special_tokens: true }).trim();
   }
 
   private async lookUp(tokens: number[]): Promise<Float32Array> {
@@ -115,6 +134,7 @@ export class Qwen {
     sound: Int16Array,
     names: string,
     wanted: () => boolean,
+    tell: (text: string) => void,
   ): Promise<string | undefined> {
     const { values, frames, valid } = features(sound);
     const { audio_embeds: heard } = await this.audio.run({
@@ -141,8 +161,10 @@ export class Qwen {
     prompt.set(after, before.length + said.length);
 
     const most = Math.ceil((sound.length / RATE) * PER_SECOND) + BESIDES;
-    const written = await this.write(prompt, width, most, wanted);
-    return written && this.tokens.decode(written, { skip_special_tokens: true }).trim();
+    const written = await this.write(prompt, width, most, wanted, (tokens) =>
+      tell(this.decode(tokens)),
+    );
+    return written && this.decode(written);
   }
 
   /** The tokens that follow a prompt. */
@@ -151,6 +173,7 @@ export class Qwen {
     width: number,
     most: number,
     wanted: () => boolean,
+    tell: (tokens: number[]) => void,
   ): Promise<number[] | undefined> {
     const { head_size: size, num_hidden_layers: layers, num_key_value_heads: heads } = this.shape;
     let cache: Cache = {};
@@ -190,6 +213,7 @@ export class Qwen {
         const token = largest(halves(logits!));
         if (this.end.has(token) || written.length >= most) return written;
         written.push(token);
+        if (written.length % TELL === 0) tell(written);
         const stuck = repeated(written);
         if (stuck > 0) return written.slice(0, -stuck);
         // oxlint-disable-next-line no-await-in-loop -- as above

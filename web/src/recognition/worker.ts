@@ -40,7 +40,7 @@ async function start(model: Model, id: number): Promise<Qwen> {
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmBinary = await own(new URL(runtime, self.location.href).href);
   }
-  return Qwen.load(kept);
+  return Qwen.load(kept, (part) => tell({ id, part }));
 }
 
 function load(model: Model, id: number): Promise<Qwen> {
@@ -65,9 +65,20 @@ async function work(): Promise<void> {
       // oxlint-disable no-await-in-loop -- there's only one graphics processor
       const qwen = await load(model, id);
       const began = performance.now();
-      const text = await qwen.transcribe(sound, names, () => !preview || jobs.length === 0);
+      const length = (sound.length / RATE) * 1000;
+      const text = await qwen.transcribe(
+        sound,
+        names,
+        () => !preview || jobs.length === 0,
+        (heard, samples) => {
+          if (preview) return;
+          const through = (samples / RATE) * 1000;
+          const took = performance.now() - began;
+          tell({ id, progress: { text: heard, through, length, took } });
+        },
+      );
       // oxlint-enable no-await-in-loop
-      const [took, length] = [performance.now() - began, (sound.length / RATE) * 1000];
+      const took = performance.now() - began;
       tell({ id, done: text === undefined ? undefined : { text, took, length } });
     } catch (error) {
       tell({ id, failed: why(error) });

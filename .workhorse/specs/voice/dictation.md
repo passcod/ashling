@@ -103,6 +103,8 @@ A model MUST be downloaded only once the author chooses it, and only from the se
 The editor MUST show how far a download is, MUST go on from where one broke off, and MUST let the author delete what was downloaded.
 A model that was downloaded MUST work without a connection.
 
+While a model transcribes a recording, the editor MUST show how much of the recording is done, and SHOULD say how long the rest is likely to take.
+
 Models are kept at `models/<name>/<version>/<file>`, and the operator adds them with a command on the server.
 The server MUST offer a model only when it has all its files, and only to those signed in.
 The licence of a model MUST be kept and given out with it.

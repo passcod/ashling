@@ -5,6 +5,7 @@ import type { Recording } from "../recordings.js";
 import { NONE, SERVICE } from "./choices.js";
 import { sizeOf } from "./models.js";
 import type { Recognition } from "./recognition.js";
+import { RecognitionProgress } from "./RecognitionProgress.js";
 
 const EVERY = [1, 2, 3, 5, 10];
 const WINDOWS = [10, 15, 20, 30];
@@ -46,7 +47,8 @@ export function RecognitionSettings(props: {
   called: (recording: Recording) => string;
   sound: (recording: Recording) => Promise<Blob>;
 }) {
-  const { choices, choose, models, states, speeds, recognise, look, clear } = props.recognition;
+  const { choices, choose, models, states, speeds, recognise, look, clear, progress } =
+    props.recognition;
   const [trying, setTrying] = createSignal(false);
   const [tried, setTried] = createSignal<Tried[]>([]);
   const [trouble, setTrouble] = createSignal<string>();
@@ -155,6 +157,14 @@ export function RecognitionSettings(props: {
         <button disabled={trying()} onClick={tryIt}>
           {trying() ? "Trying…" : "Try it"}
         </button>
+      </Show>
+      <Show when={trying() ? progress() : undefined}>
+        {(going) => (
+          <>
+            <RecognitionProgress progress={going()} />
+            <textarea aria-label="Heard so far" readonly rows={6} value={going().text} />
+          </>
+        )}
       </Show>
       <Show when={models().length > 0}>
         <button onClick={() => attempt(clear)}>Delete downloaded models</button>

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { type Choices, needed, recall, remember } from "./choices.js";
-import { type Model, type Transcribed, sizeOf } from "./models.js";
+import { type Model, PARTS, type Progress, type Transcribed, sizeOf } from "./models.js";
 import { available, clear, keep, load, transcribe } from "./recogniser.js";
 
 export type Recognition = ReturnType<typeof createRecognition>;
@@ -23,6 +23,9 @@ export function createRecognition(names: () => string) {
   /** How long each kind of recognition last took, for each second of sound. */
   const [speeds, setSpeeds] = createSignal<Record<string, string>>({});
 
+  /** How far recognising for the text is, while it's going on. */
+  const [progress, setProgress] = createSignal<Progress>();
+
   const say = (name: string, state: string) =>
     setStates((others) => ({ ...others, [name]: state }));
 
@@ -42,13 +45,17 @@ export function createRecognition(names: () => string) {
     if (states()[name] === "Ready") return model;
     say(name, "Loading…");
     try {
-      await load(model, (bytes) => {
-        const size = sizeOf(model);
-        say(
-          name,
-          bytes < size ? `Downloaded ${megabytes(bytes)} of ${megabytes(size)}` : "Loading…",
-        );
-      });
+      await load(
+        model,
+        (bytes) => {
+          const size = sizeOf(model);
+          say(
+            name,
+            bytes < size ? `Downloaded ${megabytes(bytes)} of ${megabytes(size)}` : "Loading…",
+          );
+        },
+        (part) => say(name, `Loading, part ${part} of ${PARTS}`),
+      );
     } catch (error) {
       say(name, why(error));
       throw error;
@@ -62,6 +69,7 @@ export function createRecognition(names: () => string) {
     models,
     states,
     speeds,
+    progress,
 
     async look(): Promise<void> {
       setModels(await available());
@@ -88,7 +96,12 @@ export function createRecognition(names: () => string) {
       preview: boolean,
     ): Promise<Transcribed | undefined> {
       const model = await getReady(name);
-      const heard = await transcribe(model, sound, names(), preview);
+      let heard: Transcribed | undefined;
+      try {
+        heard = await transcribe(model, sound, names(), preview, setProgress);
+      } finally {
+        if (!preview) setProgress(undefined);
+      }
       if (heard) {
         const [took, length] = [heard.took / 1000, heard.length / 1000];
         const speed = `${took.toFixed(1)} s for ${length.toFixed(1)} s of sound`;
