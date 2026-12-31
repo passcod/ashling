@@ -1,0 +1,177 @@
+import { For, Show, createSignal, onSettled } from "solid-js";
+import { transcribe } from "../account.js";
+import { samplesOf } from "../listening/sound.js";
+import type { Recording } from "../recordings.js";
+import { NONE, SERVICE } from "./choices.js";
+import { sizeOf } from "./models.js";
+import type { Recognition } from "./recognition.js";
+
+const EVERY = [1, 2, 3, 5, 10];
+const WINDOWS = [10, 15, 20, 30];
+
+interface Tried {
+  by: string;
+  took: string;
+  text: string;
+}
+
+function Choice(props: {
+  label: string;
+  value: string;
+  options: { value: string; name: string }[];
+  choose: (value: string) => void;
+}) {
+  return (
+    <label>
+      {props.label}{" "}
+      <select value={props.value} onChange={(e) => props.choose(e.currentTarget.value)}>
+        <For each={props.options}>
+          {(option) => (
+            <option value={option.value} selected={option.value === props.value}>
+              {option.name}
+            </option>
+          )}
+        </For>
+      </select>
+    </label>
+  );
+}
+
+// spec: DIC#recognition-in-the-browser
+/** For trying what recognises speech, and how. */
+export function RecognitionSettings(props: {
+  recognition: Recognition;
+  names: string;
+  recordings: Recording[];
+  called: (recording: Recording) => string;
+  sound: (recording: Recording) => Promise<Blob>;
+}) {
+  const { choices, choose, models, states, speeds, recognise, look, clear } = props.recognition;
+  const [trying, setTrying] = createSignal(false);
+  const [tried, setTried] = createSignal<Tried[]>([]);
+  const [trouble, setTrouble] = createSignal<string>();
+  const [which, setWhich] = createSignal<string>();
+
+  onSettled(() => void look());
+
+  const recognisers = () => {
+    const offered = models().map((m) => ({
+      value: m.name,
+      name: `${m.name} (here, ${(sizeOf(m) / 1e9).toFixed(1)} GB)`,
+    }));
+    const missing = [choices().preview, choices().text].filter(
+      (name) => ![SERVICE, NONE, ...offered.map((o) => o.value)].includes(name),
+    );
+    return [
+      { value: SERVICE, name: "ElevenLabs" },
+      ...offered,
+      ...[...new Set(missing)].map((name) => ({ value: name, name: `${name}, not available` })),
+    ];
+  };
+
+  const attempt = async (action: () => Promise<void>) => {
+    setTrouble(undefined);
+    try {
+      await action();
+    } catch (error) {
+      setTrouble(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const tryIt = async () => {
+    const recording = props.recordings.find((r) => r.id === which()) ?? props.recordings[0];
+    if (!recording) return;
+    setTrying(true);
+    await attempt(async () => {
+      const by = choices().text;
+      const sound = await props.sound(recording);
+      let [text, took] = ["", 0];
+      if (by === SERVICE) {
+        const began = performance.now();
+        text = await transcribe(sound, props.names);
+        took = performance.now() - began;
+      } else {
+        const heard = await recognise(by, await samplesOf(sound), false);
+        [text, took] = [heard?.text ?? "", heard?.took ?? 0];
+      }
+      const name = by === SERVICE ? "ElevenLabs" : by;
+      setTried((all) => [{ by: name, took: `${(took / 1000).toFixed(1)} s`, text }, ...all]);
+    });
+    setTrying(false);
+  };
+
+  return (
+    <details class="recognition">
+      <summary>Speech recognition (experimental)</summary>
+      <Choice
+        label="While I speak"
+        value={choices().preview}
+        options={[...recognisers(), { value: NONE, name: "Nothing until I pause" }]}
+        choose={(preview) => choose({ preview })}
+      />
+      <Choice
+        label="For the text"
+        value={choices().text}
+        options={recognisers()}
+        choose={(text) => choose({ text })}
+      />
+      <Show when={models().some((m) => m.name === choices().preview)}>
+        <Choice
+          label="Go over it every"
+          value={String(choices().every)}
+          options={EVERY.map((n) => ({ value: String(n), name: `${n} s` }))}
+          choose={(every) => choose({ every: Number(every) })}
+        />
+        <Choice
+          label="Going back at most"
+          value={String(choices().window)}
+          options={WINDOWS.map((n) => ({ value: String(n), name: `${n} s` }))}
+          choose={(window) => choose({ window: Number(window) })}
+        />
+      </Show>
+      <Show when={models().length === 0}>
+        <p class="hint">This browser can't run a model itself, or the server doesn't have any.</p>
+      </Show>
+      <For each={Object.entries(states())}>
+        {(entry) => (
+          <p class="hint" role="status">
+            {entry[0]}: {entry[1]}
+          </p>
+        )}
+      </For>
+      <Show when={speeds()["preview"]}>
+        <p class="hint">Last time while speaking: {speeds()["preview"]}</p>
+      </Show>
+      <Show when={speeds()["text"]}>
+        <p class="hint">Last time for the text: {speeds()["text"]}</p>
+      </Show>
+      <Show when={props.recordings.length > 0}>
+        <Choice
+          label="Try on"
+          value={which() ?? props.recordings[0]!.id}
+          options={props.recordings.map((r) => ({ value: r.id, name: props.called(r) }))}
+          choose={setWhich}
+        />
+        <button disabled={trying()} onClick={tryIt}>
+          {trying() ? "Trying…" : "Try it"}
+        </button>
+      </Show>
+      <Show when={models().length > 0}>
+        <button onClick={() => attempt(clear)}>Delete downloaded models</button>
+      </Show>
+      <Show when={trouble()}>
+        <div class="message" role="alert">
+          {trouble()}
+        </div>
+      </Show>
+      <For each={tried()}>
+        {(attempted) => (
+          <label>
+            {attempted.by}, {attempted.took}
+            <textarea readonly rows={6} value={attempted.text} />
+          </label>
+        )}
+      </For>
+    </details>
+  );
+}

@@ -655,6 +655,15 @@ button.look[aria-pressed="true"] {
   cursor: pointer;
 }
 
+.recognition label {
+  display: block;
+  margin: 0.4rem 0;
+}
+
+.recognition select {
+  max-width: 100%;
+}
+
 .recordings textarea {
   box-sizing: border-box;
   width: 100%;

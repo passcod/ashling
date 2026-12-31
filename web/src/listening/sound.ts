@@ -24,12 +24,16 @@ export function wav(samples: Int16Array<ArrayBuffer>, rate: number): Blob {
   return new Blob([header, samples], { type: "audio/wav" });
 }
 
-/** The sound of a recording from some way through it, in milliseconds, if there's more. */
-export async function after(recording: Blob, through: number): Promise<Blob | undefined> {
+/** Whether there's enough sound to have it recognised. */
+export function enough(samples: Int16Array): boolean {
+  return samples.length >= LEAST * RATE;
+}
+
+/** The samples of a recording at `RATE`, from some way through it, in milliseconds. */
+export async function samplesOf(recording: Blob, through = 0): Promise<Int16Array<ArrayBuffer>> {
   const reader = new OfflineAudioContext(1, 1, RATE);
   const sound = await reader.decodeAudioData(await recording.arrayBuffer());
   const from = Math.min(sound.length, Math.round((through * RATE) / 1000));
-  if (sound.length - from < LEAST * RATE) return undefined;
   const samples = new Int16Array(sound.length - from);
   for (let c = 0; c < sound.numberOfChannels; c += 1) {
     const channel = sound.getChannelData(c);
@@ -38,5 +42,11 @@ export async function after(recording: Blob, through: number): Promise<Blob | un
       samples[i]! += (sample * 32767) / sound.numberOfChannels;
     }
   }
-  return wav(samples, RATE);
+  return samples;
+}
+
+/** The sound of a recording from some way through it, in milliseconds, if there's more. */
+export async function after(recording: Blob, through: number): Promise<Blob | undefined> {
+  const samples = await samplesOf(recording, through);
+  return enough(samples) ? wav(samples, RATE) : undefined;
 }

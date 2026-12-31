@@ -1,6 +1,8 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
+import { SERVICE, sends } from "./recognition/choices.js";
+import { RecognitionSettings } from "./recognition/RecognitionSettings.js";
 import { type Recording, partial, unsent } from "./recordings.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -27,7 +29,7 @@ function extension(type: string): string {
 // spec: DIC#recording
 export function RecordingBar(props: { dictation: Dictation; signedIn: boolean }) {
   const { recorder, message, trouble, transcribing, time, stop } = props.dictation;
-  const { asking, answered, writing, writeLive, record } = props.dictation;
+  const { asking, answered, writing, writeLive, record, recognition } = props.dictation;
   const answer = (wanted: boolean) => {
     writeLive(wanted);
     answered();
@@ -39,8 +41,11 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
       <Show when={asking()}>
         <div class="preview-banner" role="group" aria-label="Before you record">
           <span>
-            Ashling can write what you say as you speak. The sound is then sent to ElevenLabs while
-            you record. <a href="/privacy">Privacy</a>
+            Ashling can write what you say as you speak.{" "}
+            {sends(recognition.choices())
+              ? "The sound is then sent to ElevenLabs while you record."
+              : "The sound is recognised in this browser."}{" "}
+            <a href="/privacy">Privacy</a>
           </span>
           <button onClick={() => answer(true)}>Write as I speak</button>
           <button onClick={() => answer(false)}>Only record</button>
@@ -83,7 +88,7 @@ export function RecordingsSection(props: {
   signedIn: boolean;
 }) {
   const { kept, names, expect, attempt, write, add, sound, transcribing } = props.dictation;
-  const { live, writeLive } = props.dictation;
+  const { live, writeLive, recognition } = props.dictation;
   const [playing, setPlaying] = createSignal<{ id: string; address: string }>();
   let picker: HTMLInputElement | undefined;
   let address: string | undefined;
@@ -208,11 +213,24 @@ export function RecordingsSection(props: {
           onInput={(e) => expect(e.currentTarget.value)}
         />
       </details>
+      <Show when={props.signedIn}>
+        <RecognitionSettings
+          recognition={recognition}
+          names={names()}
+          recordings={kept()}
+          called={called}
+          sound={sound}
+        />
+      </Show>
       <p class="hint">
         {props.signedIn
           ? "Recordings are kept in your account."
           : "Recordings stay in this browser until you sign in."}{" "}
-        Transcribing one sends it to ElevenLabs, and so does writing as you speak.{" "}
+        {recognition.choices().text === SERVICE
+          ? "Transcribing one sends it to ElevenLabs, and so does writing as you speak."
+          : sends(recognition.choices())
+            ? "Writing as you speak sends the sound to ElevenLabs."
+            : "They are transcribed in this browser."}{" "}
         <a href="/privacy">Privacy</a>
       </p>
     </section>

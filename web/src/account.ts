@@ -1,4 +1,5 @@
 import type { Aside } from "./pkg/ashling_wasm.js";
+import type { Model } from "./recognition/models.js";
 import type { Style } from "./style.js";
 
 export interface Passkey {
@@ -147,4 +148,14 @@ export async function findAsides(transcript: string, before: string): Promise<As
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error((await response.text()) || "Try again later.");
   return ((await response.json()) as { marks: Aside[] }).marks;
+}
+
+// spec: DIC#recognition-in-the-browser
+/** The models the server has for recognising speech in the browser. */
+export async function models(): Promise<Model[]> {
+  const response = await send("GET", "models");
+  // Nobody is signed in, or the server doesn't have any.
+  if (response.status === 401 || response.status === 404) return [];
+  if (!response.ok) throw new Error(await response.text());
+  return (await response.json()) as Model[];
 }

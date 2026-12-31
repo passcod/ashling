@@ -53,6 +53,11 @@ export class Passages {
     return this.total;
   }
 
+  /** Whether there may be speech in the passage so far. */
+  get spoken(): boolean {
+    return this.speech > 0;
+  }
+
   /**
    * Adds sound, and returns the passage that this ends, if it does.
    * `heard` is what has been recognised of the passage so far, if anything recognises it.
