@@ -65,9 +65,7 @@ export class Qwen {
     const gpu = { executionProviders: ["webgpu"] };
     // One at a time, as each is in memory twice while it's loaded.
     const audio = await ort.InferenceSession.create(await bytes("audio.onnx"), gpu);
-    const embed = await ort.InferenceSession.create(await bytes("embed.onnx"), {
-      executionProviders: ["wasm"],
-    });
+    const embed = await ort.InferenceSession.create(await bytes("embed.onnx"), gpu);
     const language = await ort.InferenceSession.create(await bytes("lm/model.onnx"), {
       ...gpu,
       externalData: [{ path: "model.onnx.data", data: await files("lm/model.onnx.data") }],
