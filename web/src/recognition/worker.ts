@@ -8,7 +8,7 @@ import { Qwen } from "./qwen.js";
 import { Runner } from "./runner.js";
 import { clear, files, own } from "./store.js";
 
-type Job = Extract<Asked, { ask: "transcribe" | "tidy" }>;
+type Job = Extract<Asked, { ask: "transcribe" | "tidy" | "rework" }>;
 type Loaded = Runner | Gemma;
 
 const page = self as unknown as {
@@ -62,22 +62,30 @@ function load(model: Model, id: number): Promise<Loaded> {
 }
 
 function next(): Job | undefined {
-  const at = jobs.findIndex((job) => job.ask === "tidy" || !job.preview);
+  const at = jobs.findIndex((job) => job.ask !== "transcribe" || !job.preview);
   return jobs.splice(Math.max(0, at), 1)[0];
 }
 
-async function tidy({ id, model, text, names }: Extract<Job, { ask: "tidy" }>): Promise<void> {
+async function change({
+  ask,
+  id,
+  model,
+  text,
+  names,
+}: Exclude<Job, { ask: "transcribe" }>): Promise<void> {
   const loadedModel = await load(model, id);
-  if (loadedModel instanceof Runner) throw new Error(`${model.name} can't tidy a text.`);
+  if (loadedModel instanceof Runner) throw new Error(`${model.name} can't change a text.`);
   const began = performance.now();
   const expected = names
     .split("\n")
     .map((name) => name.trim())
     .filter(Boolean);
-  const tidied = await loadedModel.tidy(text, expected, (done) =>
-    tell({ id, tidied: done / text.length }),
-  );
-  tell({ id, done: { text: tidied, took: performance.now() - began, length: 0 } });
+  const through = (done: number) => tell({ id, tidied: done / text.length });
+  const changed =
+    ask === "tidy"
+      ? { text: await loadedModel.tidy(text, expected, through) }
+      : await loadedModel.rework(text, expected, through);
+  tell({ id, done: { ...changed, took: performance.now() - began, length: 0 } });
 }
 
 async function transcribe(job: Extract<Job, { ask: "transcribe" }>): Promise<void> {
@@ -105,7 +113,7 @@ async function work(): Promise<void> {
   for (let job; (job = next());) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
-      await (job.ask === "tidy" ? tidy(job) : transcribe(job));
+      await (job.ask === "transcribe" ? transcribe(job) : change(job));
     } catch (error) {
       tell({ id: job.id, failed: why(error) });
     }
@@ -123,7 +131,7 @@ async function keep(models: string[]): Promise<void> {
 
 page.addEventListener("message", ({ data }) => {
   const { id } = data;
-  if (data.ask === "transcribe" || data.ask === "tidy") {
+  if (data.ask === "transcribe" || data.ask === "tidy" || data.ask === "rework") {
     jobs.push(data);
     working ??= work();
     return;

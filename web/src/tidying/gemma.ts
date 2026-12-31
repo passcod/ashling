@@ -1,11 +1,12 @@
 import type { Tokenizer } from "@huggingface/tokenizers";
 import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import * as ort from "onnxruntime-web/webgpu";
-import { fromHalf } from "../recognition/half.js";
-import { json, session, tokenizer } from "../recognition/runner.js";
+import { fromHalf, largest } from "../recognition/half.js";
+import { json, repeated, session, tokenizer } from "../recognition/runner.js";
 import type { Files } from "../recognition/store.js";
 import { Edits } from "./edits.js";
-import { prompt, sections } from "./prompt.js";
+import { faithful } from "./faithful.js";
+import { prompt, reworkPrompt, sections } from "./prompt.js";
 import { Table } from "./table.js";
 import { type Place, outputs, places } from "./weights.js";
 
@@ -26,6 +27,10 @@ const NAME = 6;
 const QUOTE = 3;
 /** How many tokens before a new one decide how it's written. */
 const CONTEXT = 4;
+
+/** How many more tokens than what was said has it can be reworked to, and how often to tell how far it is. */
+const SPARE = 40;
+const TELL = 8;
 
 interface Shape {
   hidden_size: number;
@@ -121,7 +126,60 @@ export class Gemma {
    * A text with its quotation marks, names and stray stops seen to, and otherwise as it was.
    * `through` is told how much of it is done, in characters.
    */
-  async tidy(text: string, names: string[], through: (done: number) => void): Promise<string> {
+  tidy(text: string, names: string[], through: (done: number) => void): Promise<string> {
+    return this.each(text, through, async (section, written) => {
+      const edits = new Edits(section, names);
+      const tokens: number[] = [];
+      await this.write(prompt(section, names), (bits) => {
+        const next = this.choose(bits, edits, tokens);
+        tokens.push(...next);
+        written(edits.written.length);
+        return next;
+      });
+      return edits.written;
+    });
+  }
+
+  // spec: DIC#reworking-with-a-model
+  /**
+   * What was said as its author would have typed it, freely written, and how many parts of it were
+   * left as they were, as too much of what was made of them wasn't theirs. `through` is told how much of it is done, in characters.
+   */
+  async rework(
+    text: string,
+    names: string[],
+    through: (done: number) => void,
+  ): Promise<{ text: string; left: number }> {
+    let left = 0;
+    const reworked = await this.each(text, through, async (section, written) => {
+      const most = this.encode(section).length + SPARE;
+      const tokens: number[] = [];
+      let ended = false;
+      await this.write(reworkPrompt(section, names), (bits) => {
+        const token = largest(bits);
+        ended = this.end.has(token);
+        if (ended || tokens.length === most) return [];
+        tokens.push(token);
+        if (repeated(tokens) > 0) return [];
+        if (tokens.length % TELL === 0) written(this.decode(tokens).length);
+        return [token];
+      });
+      const made = this.decode(tokens)
+        .trim()
+        .replaceAll(/\s*\n\s*/gu, "\n");
+      if (ended && faithful(section, made)) return made;
+      left += 1;
+      return section;
+    });
+    return { text: reworked, left };
+  }
+
+  /** Changes a text a section at a time, each apart from the space after it. */
+  private async each(
+    text: string,
+    through: (done: number) => void,
+    change: (section: string, written: (length: number) => void) => Promise<string>,
+  ): Promise<string> {
     let tidied = "";
     let done = 0;
     for (const section of sections(text)) {
@@ -129,7 +187,7 @@ export class Gemma {
       if (body) {
         const before = done;
         // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
-        tidied += await this.write(body, names, (written) => through(before + written));
+        tidied += await change(body, (written) => through(before + Math.min(body.length, written)));
       }
       tidied += section.slice(body.length);
       done += section.length;
@@ -138,16 +196,11 @@ export class Gemma {
     return tidied;
   }
 
-  private async write(
-    text: string,
-    names: string[],
-    through: (written: number) => void,
-  ): Promise<string> {
-    const edits = new Edits(text, names);
+  /** Goes on from a prompt with the tokens that `next` makes of what follows, until it's none. */
+  private async write(asked: string, next: (bits: Uint16Array) => number[]): Promise<void> {
     let cache = this.empty();
     let read = 0;
-    let input = this.encode(prompt(text, names));
-    const written: number[] = [];
+    let input = this.encode(asked);
     try {
       for (;;) {
         let logits: Tensor | undefined;
@@ -158,10 +211,9 @@ export class Gemma {
           [logits, cache] = await this.step(some, read, cache);
           read += some.length;
         }
-        input = this.choose(logits!, edits, written);
-        if (input.length === 0) return edits.written;
-        written.push(...input);
-        through(Math.min(text.length, edits.written.length));
+        const { buffer, byteOffset, length } = logits!.data as Uint16Array;
+        input = next(new Uint16Array(buffer, byteOffset, length));
+        if (input.length === 0) return;
       }
     } finally {
       for (const tensor of Object.values(cache)) tensor.dispose();
@@ -169,9 +221,7 @@ export class Gemma {
   }
 
   /** The likeliest tokens to write next that make a permitted change, or none at the end. */
-  private choose(logits: Tensor, edits: Edits, written: number[]): number[] {
-    const { buffer, byteOffset, length } = logits.data as Uint16Array;
-    const bits = new Uint16Array(buffer, byteOffset, length);
+  private choose(bits: Uint16Array, edits: Edits, written: number[]): number[] {
     const context = written.slice(-CONTEXT);
     const before = this.decode(context);
     let best: { token: number; more: string; score: number } | undefined;

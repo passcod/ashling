@@ -2,8 +2,8 @@ import { For, Show, createSignal, onSettled } from "solid-js";
 import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
 import { lasting } from "./lasting.js";
-import { SERVICE, sends } from "./recognition/choices.js";
-import { RecognitionProgress, TidyingProgress } from "./recognition/RecognitionProgress.js";
+import { NONE, SERVICE, sends } from "./recognition/choices.js";
+import { RecognitionProgress, ChangingProgress } from "./recognition/RecognitionProgress.js";
 import { RecognitionSettings } from "./recognition/RecognitionSettings.js";
 import { type Recording, partial, unsent } from "./recordings.js";
 
@@ -59,12 +59,15 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
       </Show>
       <Show when={transcribing().length > 0}>
         <div class="preview-banner" role="status">
-          <span>Transcribing… You can keep writing or recording.</span>
+          <span>
+            {recognition.changing()?.how === "rework" ? "Reworking" : "Transcribing"}… You can keep
+            writing or recording.
+          </span>
           <Show when={recognition.progress()}>
             {(going) => <RecognitionProgress progress={going()} />}
           </Show>
-          <Show when={recognition.tidying() !== undefined}>
-            <TidyingProgress share={recognition.tidying() ?? 0} />
+          <Show when={recognition.changing()}>
+            {(going) => <ChangingProgress how={going().how} share={going().share} />}
           </Show>
         </div>
       </Show>
@@ -85,7 +88,7 @@ export function RecordingsSection(props: {
   blocked: boolean;
   signedIn: boolean;
 }) {
-  const { kept, names, expect, attempt, write, add, sound, transcribing } = props.dictation;
+  const { kept, names, expect, attempt, write, rework, add, sound, transcribing } = props.dictation;
   const { live, writeLive, recognition } = props.dictation;
   const [playing, setPlaying] = createSignal<{ id: string; address: string }>();
   let picker: HTMLInputElement | undefined;
@@ -166,6 +169,21 @@ export function RecordingsSection(props: {
                         ? "Put in again"
                         : "Put in"}
                 </button>
+                <Show
+                  when={
+                    recognition.choices().rework !== NONE &&
+                    recording().placed &&
+                    !partial(recording())
+                  }
+                >
+                  <button
+                    disabled={props.blocked || transcribing().includes(recording().id)}
+                    title="Changes it to what you'd have typed, in a layer of its own"
+                    onClick={() => rework(recording())}
+                  >
+                    Rework
+                  </button>
+                </Show>
                 <button onClick={() => play(recording())}>Play</button>
                 <button onClick={() => save(recording())}>Save</button>
                 <button

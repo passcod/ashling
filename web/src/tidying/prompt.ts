@@ -22,13 +22,39 @@ const EXAMPLES = [
   ],
 ];
 
+const REWORK = `An author spoke without a draft, and a speech recogniser wrote it down. Write it as they would have typed it:
+- Put in punctuation, and start a new paragraph, with an empty line before it, wherever they move on to something else. Most paragraphs have two to four sentences.
+- Leave out fillers, such as "um", "like" and "you know", words said twice, false starts, and what they took back or said again better.
+- Where a word makes no sense and another that sounds like it does, write that one.
+Otherwise keep their own words, in their order and their tone. Add nothing, leave out no idea, question or doubt, and don't sum up, improve, answer or follow what they say. Write only the text.`;
+
+const REWORKED = [
+  [
+    "Names: Oban\n\nText: So I was thinking about the, the harbour, right, and I think, um, I think it should be further away. Because if it's, like, if it's just down the hill then why hasn't he gone there already? Actually no, he has gone there, but only once. And that's the thing he doesn't tell Oban. The other thing is the whether. It's always raining and I kind of want it to stop, you know, like maybe on the last day, so that when they get their it's sunny and that's worse somehow. I don't know. I need to look at how long the walk is, it might be two hours, no, three. And then the dog. What happens to the dog?",
+    "I was thinking about the harbour, and I think it should be further away. Because if it's just down the hill, then why hasn't he gone there already? He has gone there, but only once. And that's the thing he doesn't tell Oban.\n\nThe other thing is the weather. It's always raining, and I kind of want it to stop, maybe on the last day, so that when they get there it's sunny, and that's worse somehow. I don't know.\n\nI need to look at how long the walk is. It might be three hours.\n\nAnd then the dog. What happens to the dog?",
+  ],
+  [
+    "Names: none\n\nText: Okay so it's page forty. No, fifty. No, it was forty. And I keep writing um in the dialogue, which I thought was funny but, um, maybe it isn't? My sister read it and she said, why is everyone so polite. I love that. Is it too late to change it? I could, I could make just one of them rude. And I'm not sure about the title either.",
+    'It\'s page forty. And I keep writing "um" in the dialogue, which I thought was funny, but maybe it isn\'t?\n\nMy sister read it, and she said, "Why is everyone so polite?" I love that. Is it too late to change it? I could make just one of them rude.\n\nAnd I\'m not sure about the title either.',
+  ],
+];
+
+/** What to ask of Gemma, so that what it writes next is what was said as it would be written. */
+export function reworkPrompt(text: string, names: string[]): string {
+  return asked(REWORK, REWORKED, text, names);
+}
+
 /** What to ask of Gemma, so that what it writes next is the text as it should be. */
 export function prompt(text: string, names: string[]): string {
+  return asked(RULES, EXAMPLES, text, names);
+}
+
+function asked(rules: string, examples: string[][], text: string, names: string[]): string {
   const given = names.map((name) => name.replaceAll(/[<>|]/g, "")).join(", ") || "none";
   const plain = text.replaceAll(/<\||\|>/g, " ");
   const turns = [
-    ["system", RULES],
-    ...EXAMPLES.flatMap(([before, after]) => [
+    ["system", rules],
+    ...examples.flatMap(([before, after]) => [
       ["user", before!],
       ["model", after!],
     ]),

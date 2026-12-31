@@ -26,11 +26,14 @@ export function RecognitionProgress(props: { progress: Progress }) {
 }
 
 // spec: DIC#tidying-with-a-model
-export function TidyingProgress(props: { share: number }) {
+export function ChangingProgress(props: { how: "tidy" | "rework"; share: number }) {
+  const what = () => (props.how === "tidy" ? "Tidying" : "Reworking");
   return (
     <div class="recognising">
-      <progress aria-label="How much is tidied" max={1} value={props.share} />
-      <span class="hint">Tidying, {Math.floor(props.share * 100)}% done</span>
+      <progress aria-label={what()} max={1} value={props.share} />
+      <span class="hint">
+        {what()}, {Math.floor(props.share * 100)}% done
+      </span>
     </div>
   );
 }
