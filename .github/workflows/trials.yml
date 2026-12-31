@@ -1,23 +1,29 @@
-name: Model trials
+name: Publish Odesa
 on:
   push:
     branches: [model-trials]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  quality:
-    runs-on: ubuntu-latest
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7
-        with: { node-version: 22 }
       - run: |
-          cd web && npm ci --ignore-scripts >/dev/null
-          cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-node esbuild >/dev/null
-          npx esbuild main.ts --bundle --platform=node --format=esm --alias:onnxruntime-web/webgpu=./shim.mjs --external:onnxruntime-node --outfile=main.mjs
-          sed -i 's/keepAwake(await/(()=>{})(await/' main.mjs
-          python -c "import sys,json; sys.path.insert(0,'..'); from passages import *; json.dump([dict(label=l,names=n.splitlines(),given=heard(r,c),right=r) for l,n,r,c in PASSAGES],open('passages.json','w'))"
-          pip install -q huggingface_hub
-          python -c "from huggingface_hub import snapshot_download as d; d('onnx-community/gemma-4-E2B-it-ONNX', revision='6f21c99d7e18237f8d2ce92aadfdbfeba877f63a', local_dir='/tmp/gemma', allow_patterns=['*.json','onnx/embed_tokens_q4f16*','onnx/decoder_model_merged_q4f16.onnx','onnx/decoder_model_merged_q4.onnx*'])"
-          echo > /tmp/gemma/onnx/decoder_model_merged_q4f16.onnx_data
-          MODEL=/tmp/gemma DECODER=/tmp/gemma/onnx/decoder_model_merged_q4.onnx node main.mjs
+          pip install -q --break-system-packages torch --index-url https://download.pytorch.org/whl/cpu && pip install -q --break-system-packages onnx safetensors numpy huggingface_hub
+          python3 trials/swap.py SperoAI/odesa-1-mini ccc89bf1a71db2c3f97f521a0a2b59862a6b71a7 /tmp/o
+          cd /tmp/o && sha256sum -c <<'S'
+          99b35ff3e22d0bd0bf9354d584977d9aa19f0ef5d29c828164fec8c72f40f074  audio.onnx
+          89117b8e25ce24d1230d13c68b77d3f2a469940f6df2210b82c0aa32eb936ab2  embed.onnx
+          2a974ffdd45b599a3934702dfd41cb46db16ed5af04df5eeb02af9dd4059432d  lm/model.onnx
+          6528228b450b21f16c301ae1c79d9ce34bdd0361d2ae5a454dc5f599169a4987  lm/model.onnx.data
+          S
+          python3 -c "
+          from huggingface_hub import hf_hub_download as g; import shutil
+          for f in ('LICENSE','lm/genai_config.json','tokenizer.json','tokenizer_config.json'): shutil.copyfile(g('danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU', f, revision='f7ece79fec3493330534cb818f43fbff4b9deb24'), '/tmp/o/'+f)"
+          for f in model.onnx model.onnx.data genai_config.json; do mv lm/$f lm.$f; done
+          cp $GITHUB_WORKSPACE/trials/swap.py convert.py; cp $GITHUB_WORKSPACE/trials/swap.json .
+          rmdir lm; ls -l
+          gh release create odesa-1-mini-onnx-1 --repo "$GITHUB_REPOSITORY" --target main --latest=false --prerelease --title "Odesa-1 Mini for browsers" --notes-file $GITHUB_WORKSPACE/trials/notes.md ./*
