@@ -25,5 +25,6 @@ mod format;
 mod layer;
 mod op;
 mod prose;
+mod rework;
 mod saved;
 mod view;

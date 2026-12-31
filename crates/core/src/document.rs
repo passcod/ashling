@@ -75,6 +75,8 @@ pub enum Refusal {
 	NoSuchStyle,
 	/// Another style has that name.
 	NameTaken,
+	/// The author changed it, or it isn't what it was.
+	Changed,
 }
 
 impl fmt::Display for Refusal {
@@ -95,6 +97,7 @@ impl fmt::Display for Refusal {
 			Self::PartlyComputable => "the projection is only partly computable",
 			Self::NoSuchStyle => "no such style",
 			Self::NameTaken => "another style has that name",
+			Self::Changed => "it was changed since",
 		})
 	}
 }

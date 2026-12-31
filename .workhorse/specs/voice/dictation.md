@@ -139,6 +139,25 @@ The changes MUST go in a transformation layer named "Tidied", above the one that
 The transcript goes in once it's tidied, and the editor MUST show how far that is.
 Where a transcript can't be tidied, it MUST go in without, and the editor MUST say so.
 
+## Reworking with a model
+
+An author who speaks without a draft says it less well than they would type it.
+They MAY choose a model that runs in the browser to write what they said as they would have typed it.
+None MUST be used until they do.
+What is said of [models in the browser](#recognition-in-the-browser) applies to these too, and the text MUST NOT be sent anywhere to be reworked.
+The editor MUST say, where it's chosen, that this is generative AI.
+
+It is for putting in punctuation and paragraphs, leaving out false starts and what the author took back, and writing the word that was meant where another was heard.
+It is not for adding to what the author said, summing it up, or carrying out what they say.
+Where too many of the words in a part of it are new, too few are left, or it doesn't come to an end, that part MUST stay as it was, and the editor MUST say so.
+
+The author MAY rework a recording's transcript once all of it is in the text, or have that done with every recording.
+What is reworked is the text as it was tidied, where the transcript is.
+Where the author changed any of that, it MUST NOT be reworked, and the editor MUST say so.
+So too where it changes while the model works.
+
+The changes MUST go in a transformation layer named "Reworked", on top of the stack, and changes with no word between them MUST make one.
+
 ## Putting a transcript in the document
 
 A recording made in a document belongs to it, and its transcript MUST go in that document.

@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// What the layers of a transcript are called.
-const TRANSCRIPT: &str = "Transcript";
+pub(crate) const TRANSCRIPT: &str = "Transcript";
 const FILLERS: &str = "Fillers";
 const TIDIED: &str = "Tidied";
 
@@ -221,6 +221,8 @@ impl Document {
 				from: places[area.start].0,
 				to: places[area.end - 1].1,
 			})
+			// All of it may have been left out since.
+			.filter(|area| area.from < area.to)
 			.collect();
 		self.classify(areas, now)
 	}
@@ -260,7 +262,7 @@ fn opens(c: char) -> bool {
 	matches!(c, '“' | '‘' | '(' | '[' | '—')
 }
 
-fn finished_layer(name: &str, at: u64) -> Op {
+pub(crate) fn finished_layer(name: &str, at: u64) -> Op {
 	Op::NewLayer {
 		kind: Kind::Transformation,
 		floating: false,
@@ -270,7 +272,7 @@ fn finished_layer(name: &str, at: u64) -> Op {
 	}
 }
 
-fn extend(layer: LayerId, range: Range<usize>, text: String, at: u64) -> Op {
+pub(crate) fn extend(layer: LayerId, range: Range<usize>, text: String, at: u64) -> Op {
 	Op::Extend {
 		layer,
 		from: range.start,
@@ -291,7 +293,7 @@ fn is_filler(word: &[char]) -> bool {
 	)
 }
 
-fn in_word(c: char) -> bool {
+pub(crate) fn in_word(c: char) -> bool {
 	c.is_alphanumeric() || matches!(c, '-' | '\'' | '’')
 }
 
@@ -329,7 +331,7 @@ fn pieces(text: &str) -> Vec<&str> {
 }
 
 /// The changes that make one text of another, in order and apart, by character.
-fn changes(from: &str, to: &str) -> Vec<(Range<usize>, String)> {
+pub(crate) fn changes(from: &str, to: &str) -> Vec<(Range<usize>, String)> {
 	let (from, to) = (pieces(from), pieces(to));
 	let mut at = 0;
 	let mut changes = Vec::new();

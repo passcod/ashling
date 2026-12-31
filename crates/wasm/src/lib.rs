@@ -393,6 +393,21 @@ impl Editor {
 		self.doc.transcript_layer().as_ref().map(to_js).transpose()
 	}
 
+	/// What there is to rework of a transcript that was put in.
+	pub fn reworkable(&self, transcript: &str) -> Result<String, JsValue> {
+		self.doc.reworkable(transcript).map_err(refused)
+	}
+
+	pub fn rework(
+		&mut self,
+		transcript: &str,
+		was: &str,
+		reworked: &str,
+		now: f64,
+	) -> Result<Ops, JsValue> {
+		ops(self.doc.rework(transcript, was, reworked, now as u64))
+	}
+
 	#[wasm_bindgen(js_name = markAsides)]
 	pub fn mark_asides(
 		&mut self,
