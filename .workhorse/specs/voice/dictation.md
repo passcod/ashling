@@ -57,9 +57,10 @@ In place of a deleted recording there is only an empty object named `removed`.
 ## Writing while recording
 
 Where the author is signed in and has chosen it, the editor MUST write what they say while they are still recording.
-The editor MUST ask them before first doing so, saying that the sound is sent to another company as they speak, MUST remember their answer, and MUST let them change it.
+The editor MUST ask them before first doing so, saying whether the sound is sent to another company as they speak, MUST remember their answer, and MUST let them change it.
+Where they agreed to it being [recognised in the browser](#recognition-in-the-browser), the editor MUST ask again before first sending any of it to another company.
 
-What is heard MUST be shown within a few seconds at the place where the text will go, set apart from the text of the document.
+Unless the author chose to do without, what is heard MUST be shown within a few seconds at the place where the text will go, set apart from the text of the document.
 It is a preview, which can be wrong or missing: it MUST NOT be part of the document.
 
 The recording is split into passages.
@@ -80,12 +81,33 @@ The server MUST refuse to transcribe for anyone who isn't signed in.
 Being asked to transcribe a recording MUST NOT by itself make the server keep it or its transcript.
 The server MUST NOT write the contents of either to its logs.
 The credentials for a speech recognition service MUST NOT be given to browsers.
-Transcripts MUST be asked for as spoken, with nothing left out or rewritten.
+Transcripts MUST be asked for as spoken, with nothing left out or rewritten, where what recognises them can be asked that.
 
 The author MUST be able to give names and unusual words for the recognition to expect.
 These MUST only be used as hints: the editor MUST NOT replace anything in a transcript with them.
 
 Where a recording can't be transcribed, the editor MUST say why, and the author MUST be able to try again.
+
+## Recognition in the browser
+
+The author MAY choose what recognises speech, separately for the preview and for the text: the service that the server uses, or one of the models that the server has for running in the browser.
+The service MUST be what is used until they choose otherwise.
+The choice is kept in the browser, as it depends on what the device can do.
+
+A model MUST only be offered in a browser that can run it.
+While a model recognises the text, a recording's sound MUST NOT be sent anywhere to be transcribed; while one makes the preview, the sound MUST NOT be sent anywhere for that.
+The editor MUST NOT use the service in place of a model that fails, and MUST say why it failed.
+Recognising a preview MUST NOT hold up the transcription of a passage by more than the step it is on.
+
+A model MUST be downloaded only once the author chooses it, and only from the server.
+The editor MUST show how far a download is, MUST go on from where one broke off, and MUST let the author delete what was downloaded.
+A model that was downloaded MUST work without a connection.
+
+Models are kept at `models/<name>/<version>/<file>`, and the operator adds them with a command on the server.
+The server MUST offer a model only when it has all its files, and only to those signed in.
+The licence of a model MUST be kept and given out with it.
+
+The author MAY try a choice on a recording, and see what it hears and how long that takes, without changing the document or the recording.
 
 ## Putting a transcript in the document
 

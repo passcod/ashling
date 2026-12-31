@@ -140,6 +140,27 @@ Live text can't replace the second transcription yet, since nobody has compared 
 
 Left for later: speaking into the phone while writing on the computer. Only one place can write in a document at a time, so for now passages stay with the recording while another device has the document.
 
+## Recognition on the author's own device
+
+An experiment, for finding out whether a model that runs in the browser is good enough.
+It has Qwen3-ASR, which is open (Apache 2.0), in two sizes, and lets the author mix them with ElevenLabs.
+
+| Model | To download | Word errors on 73 clips of LibriSpeech, in Chrome, as published |
+| --- | --- | --- |
+| Qwen3-ASR 0.6B | 0.7 GB | 4.2% |
+| Qwen3-ASR 1.7B | 1.5 GB | 3.3% |
+
+- These models can't stream. For the preview, the latest sound is gone over again every few seconds, back to the last pause or for as long as is chosen, and the oldest of it is settled when it gets too long.
+- They end whatever they hear in a full stop, so the preview can't say whether a sentence has ended. Passages then end at pauses twice as long.
+- They give no times or probabilities for words.
+- They haven't been tried on the author's recording. Whether they keep "um", false starts and repeats isn't known, and nor is how much naming names helps.
+- They need a browser with a graphics processor it can use for this, with 16-bit floats.
+
+If they are good enough, but too slow or too large for a browser:
+
+- A small program on the author's computer could run them, and offer them to the editor at a local address once the two are paired.
+- Ashling's own server could run larger ones on rented graphics processors, as a setting. It keeps the recordings already, so that trusts nobody new, unlike ElevenLabs. Not for the experiment.
+
 ## What is built
 
 Recording in a document, keeping recordings in the account, transcribing the whole recording, and putting the transcript in where the cursor was, with fillers left out in a layer and notes, instructions and retakes marked in others: see the [dictation spec](../../specs/voice/dictation.md).
