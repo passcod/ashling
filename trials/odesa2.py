@@ -18,20 +18,16 @@ def say(m, what):
         y = m.generate(**x, max_new_tokens=50, do_sample=False)
     print(what, "|", repr(p.tokenizer.decode(y[0, x["input_ids"].shape[1]:])), "| first:", [(p.tokenizer.decode([i]), round(v, 1)) for i, v in zip(top.indices.tolist(), top.values.tolist())], flush=True)
 base = {}
-for r, v in ((Q, QR), (O, OR)):
+for r, v in ((O, OR),):
     m = M.from_pretrained(r, revision=v, dtype=torch.float32); print("tied", m.get_output_embeddings().weight is m.get_input_embeddings().weight)
     sd = dict(m.named_parameters())
-    if r == Q: base = {k: w.detach().clone() for k, w in sd.items()}
-    else:
-        d = sorted(((float((w - base[k]).norm() / base[k].norm()), k) for k, w in sd.items()), reverse=True); print("most changed", d[:8], "least", d[-3:])
-        g = sorted(((float(w.abs().max() / base[k].abs().max()), k) for k, w in sd.items()), reverse=True); print("grown", g[:5])
     say(m, r + " whole")
-    keep = {k: w.detach().clone() for k, w in sd.items()}
     lin = lambda k: k.endswith("proj.weight") or ".fc" in k and k.endswith("weight") or "conv_out.weight" in k or "linear_" in k and k.endswith("weight")
-    for what, pick, bits in (("lm 4 bits", lambda k: "language_model.layers" in k and lin(k), 4), ("audio 8 bits", lambda k: ("audio_tower" in k or "projector" in k) and lin(k), 8), ("table 4 bits", lambda k: "embed_tokens" in k, 4), ("lm 8 bits", lambda k: "language_model.layers" in k and lin(k), 8)):
+    for what, pick, bits in (("lm 4 bits", lambda k: "language_model.layers" in k and lin(k), 4), ("audio 8 bits", lambda k: ("audio_tower" in k or "projector" in k) and lin(k), 8), ("table 4 bits", lambda k: "embed_tokens" in k, 4), ("lm 4 bits but down and v", lambda k: "language_model.layers" in k and lin(k) and "down_proj" not in k and "v_proj" not in k, 4), ("lm 8 bits", lambda k: "language_model.layers" in k and lin(k), 8)):
         with torch.no_grad():
             n = [k for k in sd if pick(k)]
-            for k in n: sd[k].copy_(shrink(keep[k], bits))
+            keep = {k: sd[k].to(torch.bfloat16) for k in n}
+            for k in n: sd[k].copy_(shrink(sd[k].detach(), bits))
         say(m, f"{r} {what} ({len(n)})")
         with torch.no_grad():
             for k in n: sd[k].copy_(keep[k])
