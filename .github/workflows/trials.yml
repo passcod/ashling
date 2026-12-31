@@ -5,12 +5,8 @@ on:
 permissions:
   contents: read
 jobs:
-  tidy:
+  quality:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        way: ["three 6 2.5 1.5", "three 8 3 1.5", "three 10 4 1.5", "three 10 4 3"]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7
@@ -18,14 +14,49 @@ jobs:
       - run: |
           cd web && npm ci --ignore-scripts >/dev/null
           cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-node esbuild >/dev/null
-          python3 ../variants.py ${{ matrix.way }}
           npx esbuild main.ts --bundle --platform=node --format=esm --alias:onnxruntime-web/webgpu=./shim.mjs --external:onnxruntime-node --outfile=main.mjs
           sed -i 's/keepAwake(await/(()=>{})(await/' main.mjs
           python -c "import sys,json; sys.path.insert(0,'..'); from passages import *; json.dump([dict(label=l,names=n.splitlines(),given=heard(r,c),right=r) for l,n,r,c in PASSAGES],open('passages.json','w'))"
           pip install -q huggingface_hub
-          python - <<'P'
-          from huggingface_hub import snapshot_download as d
-          print(d("onnx-community/gemma-4-E2B-it-ONNX", revision="6f21c99d7e18237f8d2ce92aadfdbfeba877f63a", local_dir="/tmp/gemma", allow_patterns=["*.json","onnx/embed_tokens_q4f16*","onnx/decoder_model_merged_q4f16.onnx","onnx/decoder_model_merged_q4.onnx*"]))
-          P
+          python -c "from huggingface_hub import snapshot_download as d; d('onnx-community/gemma-4-E2B-it-ONNX', revision='6f21c99d7e18237f8d2ce92aadfdbfeba877f63a', local_dir='/tmp/gemma', allow_patterns=['*.json','onnx/embed_tokens_q4f16*','onnx/decoder_model_merged_q4f16.onnx','onnx/decoder_model_merged_q4.onnx*'])"
           echo > /tmp/gemma/onnx/decoder_model_merged_q4f16.onnx_data
           MODEL=/tmp/gemma DECODER=/tmp/gemma/onnx/decoder_model_merged_q4.onnx node main.mjs
+  gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [gemma, qwen, odesa]
+    env: { VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json }
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers ffmpeg >/dev/null
+          ls /usr/share/vulkan/icd.d
+          cd web && npm ci --ignore-scripts >/dev/null
+          cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-web@1.31.1 webgpu@0.6.2 esbuild >/dev/null
+          npx esbuild gpu.ts --bundle --platform=node --format=esm --external:webgpu --external:onnxruntime-web --alias:onnxruntime-web/webgpu=$PWD/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs --outfile=gpu.mjs
+          curl -sL https://github.com/openai/whisper/raw/main/tests/jfk.flac -o jfk.flac && ffmpeg -loglevel error -i jfk.flac -ac 1 -ar 16000 -f s16le clip.pcm && ls -l clip.pcm
+          pip install -q huggingface_hub --break-system-packages
+      - if: matrix.kind == 'gemma'
+        run: |
+          cd trials/tidy
+          python3 -c "from huggingface_hub import snapshot_download as d; d('onnx-community/gemma-4-E2B-it-ONNX', revision='6f21c99d7e18237f8d2ce92aadfdbfeba877f63a', local_dir='/tmp/m', allow_patterns=['*.json','onnx/embed_tokens_q4f16*','onnx/decoder_model_merged_q4f16.onnx*'])"
+          node gpu.mjs gemma /tmp/m
+      - if: matrix.kind == 'qwen'
+        run: |
+          cd trials/tidy
+          python3 -c "from huggingface_hub import snapshot_download as d; d('danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU', revision='f7ece79fec3493330534cb818f43fbff4b9deb24', local_dir='/tmp/m')"
+          node gpu.mjs qwen /tmp/m
+      - if: matrix.kind == 'odesa'
+        run: |
+          pip install -q --break-system-packages torch --index-url https://download.pytorch.org/whl/cpu && pip install -q --break-system-packages onnx safetensors numpy
+          python3 trials/swap.py SperoAI/odesa-1-mini ccc89bf1a71db2c3f97f521a0a2b59862a6b71a7 /tmp/m
+          python3 -c "
+          from huggingface_hub import hf_hub_download as g; import shutil
+          for f in ('tokenizer.json','tokenizer_config.json'): shutil.copyfile(g('SperoAI/odesa-1-mini', f, revision='ccc89bf1a71db2c3f97f521a0a2b59862a6b71a7'), '/tmp/m/'+f)
+          for f in ('LICENSE','lm/genai_config.json'): shutil.copyfile(g('danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU', f, revision='f7ece79fec3493330534cb818f43fbff4b9deb24'), '/tmp/m/'+f)"
+          cd trials/tidy && node gpu.mjs odesa /tmp/m

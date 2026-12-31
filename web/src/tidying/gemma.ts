@@ -19,11 +19,11 @@ const AT_ONCE = 128;
 /** How many of the likeliest tokens to look through for one that may come next. */
 const LIKELIEST = 24;
 /**
- * How much likelier than it seems to take a name to be, as the model holds on to what was heard:
- * more so for words with a capital, which are names already. And the same for a quotation mark.
+ * How much likelier than it seems to take a name to be in place of a word with a capital, and a
+ * quotation mark, as the model holds on to what was heard. More makes names of words that aren't.
  */
-const NAME = { capital: 6, small: 2.5 };
-const QUOTE = 0;
+const NAME = 6;
+const QUOTE = 3;
 /** How many tokens before a new one decide how it's written. */
 const CONTEXT = 4;
 
@@ -188,7 +188,7 @@ export class Gemma {
       const outlook = edits.consider(more);
       if (!outlook) continue;
       const { replacing, quoting } = outlook;
-      if (replacing) score += /^\p{Lu}/u.test(replacing) ? NAME.capital : NAME.small;
+      if (replacing && /^\p{Lu}/u.test(replacing)) score += NAME;
       if (quoting) score += QUOTE;
       if (score > (best?.score ?? -Infinity)) best = { token, more, score };
     }
