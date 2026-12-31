@@ -5,9 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
-  swap:
+  tidy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q onnx huggingface_hub safetensors numpy
-      - run: python trials/swap.py Qwen/Qwen3-ASR-1.7B-hf bcd2b5b7f32b480ab5790554cfa8347f246a14f3 /tmp/out --check
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: |
+          cd web && npm ci --ignore-scripts >/dev/null
+          cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-node esbuild >/dev/null
+          npx esbuild main.ts --bundle --platform=node --format=esm --alias:onnxruntime-web/webgpu=./shim.mjs --external:onnxruntime-node --outfile=main.mjs
+          sed -i 's/keepAwake(await/(()=>{})(await/' main.mjs
+          python -c "import sys,json; sys.path.insert(0,'..'); from passages import *; json.dump([dict(label=l,names=n.splitlines(),given=heard(r,c),right=r) for l,n,r,c in PASSAGES],open('passages.json','w'))"
+          pip install -q huggingface_hub
+          python - <<'P'
+          from huggingface_hub import snapshot_download as d
+          print(d("onnx-community/gemma-4-E2B-it-ONNX", revision="6f21c99d7e18237f8d2ce92aadfdbfeba877f63a", local_dir="/tmp/gemma", allow_patterns=["*.json","onnx/embed_tokens_q4f16*","onnx/decoder_model_merged_q4f16.onnx","onnx/decoder_model_merged_q4.onnx*"]))
+          P
+          ls -l /tmp/gemma
+          MODEL=/tmp/gemma DECODER=/tmp/gemma/onnx/decoder_model_merged_q4.onnx node main.mjs
