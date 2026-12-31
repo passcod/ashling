@@ -175,9 +175,9 @@ export class Gemma {
     const context = written.slice(-CONTEXT);
     const before = this.decode(context);
     let best: { token: number; more: string; score: number } | undefined;
-    for (const token of likeliest(bits, LIKELIEST)) {
+    const offered = edits.offers().map((name) => this.encode(name)[0]!);
+    for (const token of new Set([...likeliest(bits, LIKELIEST), ...offered])) {
       let score = fromHalf(bits[token]!);
-      if (best && score + NAME.capital < best.score) break;
       if (this.end.has(token)) {
         if (edits.done && score > (best?.score ?? -Infinity)) best = { token, more: "", score };
         continue;

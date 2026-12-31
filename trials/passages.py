@@ -27,6 +27,8 @@ PASSAGES = [
   [("Whareora", "Farryora"), ("before the bridge, more", "before the bridge. More")]),
  ("said inside", NAMES, 'Zuko wasn\'t sure what to say to that. "I read about it," he said at last, "in a book." It was true, as far as it went. Meng tilted her head. "Which book?" He had known that she would ask. There were four thousand books in the building, and Li could not think of one.',
   [("Zuko", "Zucco"), ("Meng", "Mang"), ("Li could", "Lee could")]),
+ ("near misses", NAMES, 'The men had gone by the time Lily came down. Mark was on the main stair with his mending, and the ring of keys lay by the rook on the board. "Mean of them," she said, "to leave you the lee side." Mark shrugged. "Someone has to mind the lines." Guarding the gate was meant to be easy work, but Lin had never found it so. She sat and read until the wind rocked the lamps.',
+  [("wind rocked", "wind. Rocked")]),
 ]
 def heard(right, changes):
     text = right

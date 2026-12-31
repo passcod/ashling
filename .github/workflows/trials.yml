@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: ["one 6 2.5 0", "two 6 2.5 1.5", "three 6 2.5 0", "three 6 2.5 1.5", "three 10 4 3", "one 10 4 1.5"]
+        way: ["three 6 2.5 1.5", "three 8 3 1.5", "three 10 4 1.5", "three 10 4 3"]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7

@@ -9,6 +9,10 @@ Keep every other word exactly as it is, including repeats, mistakes and slang. D
 
 const EXAMPLES = [
   [
+    "Names: Oban, Marguerite\n\nText: Oban wasn't sure what she meant. The boat's gone, she said again. It was. He had seen that from the window. When did you notice? She looked at him as if he had. Asked something else. This morning, she said, before you were up. He wondered what he should have said. Do you want it back? I want to know who took it.",
+    'Oban wasn\'t sure what she meant. "The boat\'s gone," she said again. It was. He had seen that from the window. "When did you notice?" She looked at him as if he had asked something else. "This morning," she said, "before you were up." He wondered what he should have said. "Do you want it back?" "I want to know who took it."',
+  ],
+  [
     "Names: Marguerite, Oban\n\nText: Margaret closed the. Door behind her. Is anyone home? she called. She wondered if she should say she was sorry. Nobody's here but me, said Open. She said that was fine.",
     'Marguerite closed the door behind her. "Is anyone home?" she called. She wondered if she should say she was sorry. "Nobody\'s here but me," said Oban. She said that was fine.',
   ],

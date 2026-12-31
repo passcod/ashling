@@ -97,6 +97,18 @@ export class Edits {
     return written === name.name.length ? name.to : undefined;
   }
 
+  /** The names that can come next in place of what was heard, or the rest of one begun. */
+  offers(): string[] {
+    const offered = this.states.flatMap((state) => {
+      const at = this.reached(state);
+      if (at === undefined) return [state.name!.name.slice(state.written)];
+      const gap = /^\s*/u.exec(this.text.slice(at))![0];
+      const here = this.names.filter((heard) => heard.from === at + gap.length);
+      return here.map((heard) => gap + heard.name);
+    });
+    return [...new Set(offered)];
+  }
+
   /** What can always come next: the rest of the name begun, or the text up to the end of a word. */
   rest(): string {
     const furthest = this.states.reduce((a, b) => (b.at > a.at ? b : a));
