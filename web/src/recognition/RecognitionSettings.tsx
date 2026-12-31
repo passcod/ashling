@@ -75,6 +75,7 @@ export function RecognitionSettings(props: {
     progress,
     change,
     changing,
+    hints,
   } = props.recognition;
   const [trying, setTrying] = createSignal(false);
   const [tried, setTried] = createSignal<Tried[]>([]);
@@ -113,7 +114,7 @@ export function RecognitionSettings(props: {
       let [text, took] = ["", 0];
       if (by === SERVICE) {
         const began = performance.now();
-        text = await transcribe(sound, props.names);
+        text = await transcribe(sound, hints());
         took = performance.now() - began;
       } else {
         const heard = await recognise(by, await samplesOf(sound), false);
@@ -174,6 +175,22 @@ export function RecognitionSettings(props: {
         />
       </Show>
       <Choice
+        label="Mark notes and instructions with"
+        value={choices().sort}
+        options={[
+          { value: SERVICE, name: "GitHub Copilot, if the server has it" },
+          ...here(models().filter(tidies), [choices().sort]),
+          { value: NONE, name: "Nothing" },
+        ]}
+        choose={(by) => choose({ sort: by })}
+      />
+      <Show when={choices().sort === SERVICE && choices().text !== SERVICE}>
+        <p class="hint">
+          What you said is still sent to GitHub Copilot as text, if the server has it. Choose a
+          model here to keep it in this browser.
+        </p>
+      </Show>
+      <Choice
         label="Rework it with"
         value={choices().rework}
         options={[
@@ -200,7 +217,25 @@ export function RecognitionSettings(props: {
           <p class="hint">Or press Rework on a recording that's in the text.</p>
         </Show>
       </Show>
-      <Show when={[choices().preview, choices().text].some((name) => name.startsWith("cohere-"))}>
+      <label>
+        <input
+          type="checkbox"
+          checked={choices().hint}
+          onChange={(e) => choose({ hint: e.currentTarget.checked })}
+        />{" "}
+        Tell the speech models which names to expect
+      </label>
+      <Show when={!choices().hint && choices().tidy === NONE && choices().rework === NONE}>
+        <p class="hint">
+          Nothing uses your names to expect then. Tidying and reworking do, if you choose them.
+        </p>
+      </Show>
+      <Show
+        when={
+          choices().hint &&
+          [choices().preview, choices().text].some((name) => name.startsWith("cohere-"))
+        }
+      >
         <p class="hint">Cohere's model can't be told which names to expect.</p>
       </Show>
       <Show when={models().length === 0}>
@@ -221,6 +256,9 @@ export function RecognitionSettings(props: {
       </Show>
       <Show when={speeds()["tidy"]}>
         <p class="hint">Last time tidying: {speeds()["tidy"]}</p>
+      </Show>
+      <Show when={speeds()["sort"]}>
+        <p class="hint">Last time finding notes: {speeds()["sort"]}</p>
       </Show>
       <Show when={speeds()["rework"]}>
         <p class="hint">Last time reworking: {speeds()["rework"]}</p>

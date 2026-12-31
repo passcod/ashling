@@ -136,3 +136,18 @@ export async function change(
   if (!done) throw new Error(`${model.name} gave nothing.`);
   return done;
 }
+
+/**
+ * Tells what each sentence from `start` on is. `sorted` is told how many of them are done, from 0
+ * to 1.
+ */
+export async function sort(
+  model: Model,
+  sentences: string[],
+  start: number,
+  sorted: (share: number) => void,
+): Promise<Transcribed> {
+  const done = await ask({ ask: "sort", model, sentences, start }, { tidied: sorted });
+  if (!done?.kinds) throw new Error(`${model.name} gave nothing.`);
+  return done;
+}

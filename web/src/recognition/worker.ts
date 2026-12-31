@@ -8,7 +8,7 @@ import { Qwen } from "./qwen.js";
 import { Runner } from "./runner.js";
 import { clear, files, own } from "./store.js";
 
-type Job = Extract<Asked, { ask: "transcribe" | "tidy" | "rework" }>;
+type Job = Extract<Asked, { ask: "transcribe" | "tidy" | "rework" | "sort" }>;
 type Loaded = Runner | Gemma;
 
 const page = self as unknown as {
@@ -31,7 +31,7 @@ function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function start(model: Model, id: number): Promise<Loaded> {
+async function begin(model: Model, id: number): Promise<Loaded> {
   const base = new URL("../../api/", self.location.href).href;
   let told = 0;
   const kept = await files(model, base, (arrived) => {
@@ -54,7 +54,7 @@ async function start(model: Model, id: number): Promise<Loaded> {
 function load(model: Model, id: number): Promise<Loaded> {
   let ready = loaded.get(model.name);
   if (!ready) {
-    ready = loading.then(() => start(model, id));
+    ready = loading.then(() => begin(model, id));
     loaded.set(model.name, ready);
     loading = ready.catch(() => loaded.delete(model.name));
   }
@@ -72,7 +72,7 @@ async function change({
   model,
   text,
   names,
-}: Exclude<Job, { ask: "transcribe" }>): Promise<void> {
+}: Extract<Job, { ask: "tidy" | "rework" }>): Promise<void> {
   const loadedModel = await load(model, id);
   if (loadedModel instanceof Runner) throw new Error(`${model.name} can't change a text.`);
   const began = performance.now();
@@ -86,6 +86,22 @@ async function change({
       ? { text: await loadedModel.tidy(text, expected, through) }
       : await loadedModel.rework(text, expected, through);
   tell({ id, done: { ...changed, took: performance.now() - began, length: 0 } });
+}
+
+async function sort({ id, model, sentences, start }: Extract<Job, { ask: "sort" }>): Promise<void> {
+  const loadedModel = await load(model, id);
+  if (loadedModel instanceof Runner) throw new Error(`${model.name} can't sort sentences.`);
+  const began = performance.now();
+  const all = sentences.length - start;
+  const kinds = await loadedModel.sort(sentences, start, (done) =>
+    tell({ id, tidied: done / all }),
+  );
+  tell({ id, done: { text: "", took: performance.now() - began, length: 0, kinds } });
+}
+
+function run(job: Job): Promise<void> {
+  if (job.ask === "transcribe") return transcribe(job);
+  return job.ask === "sort" ? sort(job) : change(job);
 }
 
 async function transcribe(job: Extract<Job, { ask: "transcribe" }>): Promise<void> {
@@ -113,7 +129,7 @@ async function work(): Promise<void> {
   for (let job; (job = next());) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
-      await (job.ask === "transcribe" ? transcribe(job) : change(job));
+      await run(job);
     } catch (error) {
       tell({ id: job.id, failed: why(error) });
     }
@@ -131,14 +147,16 @@ async function keep(models: string[]): Promise<void> {
 
 page.addEventListener("message", ({ data }) => {
   const { id } = data;
-  if (data.ask === "transcribe" || data.ask === "tidy" || data.ask === "rework") {
+  let done: Promise<unknown>;
+  if (data.ask === "load") {
+    done = load(data.model, id);
+  } else if (data.ask === "keep" || data.ask === "delete") {
+    done = keep(data.ask === "keep" ? data.models : []);
+  } else {
     jobs.push(data);
     working ??= work();
     return;
   }
-  let done: Promise<unknown>;
-  if (data.ask === "load") done = load(data.model, id);
-  else done = keep(data.ask === "keep" ? data.models : []);
   if (data.ask === "delete") done = done.then(clear);
   done.then(
     () => tell({ id, done: undefined }),

@@ -1,12 +1,28 @@
 import { createSignal } from "solid-js";
-import { type Choices, NONE, needed, recall, remember } from "./choices.js";
+import { type Aside, sentences, withoutFillers } from "../pkg/ashling_wasm.js";
+import { BEFORE } from "../tidying/sorting.js";
+import { type Choices, NONE, SERVICE, needed, recall, remember } from "./choices.js";
 import { type Model, type Progress, type Transcribed, sizeOf } from "./models.js";
-import { available, change, clear, keep, load, transcribe } from "./recogniser.js";
+import { available, change, clear, keep, load, sort, transcribe } from "./recogniser.js";
+
+type Change = "tidy" | "rework";
 
 export type Recognition = ReturnType<typeof createRecognition>;
 
 function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Where each sentence starts and ends, in characters. */
+function placesOf(text: string): [number, number][] {
+  const ends = sentences(text);
+  return Array.from({ length: ends.length / 2 }, (_, i) => [ends[2 * i]!, ends[2 * i + 1]!]);
+}
+
+/** A sentence without its fillers, if there's anything else in it. */
+function clean(letters: string[], [from, to]: [number, number]): string {
+  const sentence = letters.slice(from, to).join("");
+  return withoutFillers(sentence) || sentence;
 }
 
 function megabytes(bytes: number): string {
@@ -27,7 +43,10 @@ export function createRecognition(names: () => string) {
   const [progress, setProgress] = createSignal<Progress>();
 
   /** What is being done to what was recognised, and how much of it is done, from 0 to 1. */
-  const [changing, setChanging] = createSignal<{ how: "tidy" | "rework"; share: number }>();
+  const [changing, setChanging] = createSignal<{ how: Change | "sort"; share: number }>();
+
+  /** The names to expect, for what recognises speech, if it's to be told them. */
+  const hints = () => (choices().hint ? names() : "");
 
   const say = (name: string, state: string) =>
     setStates((others) => ({ ...others, [name]: state }));
@@ -74,6 +93,7 @@ export function createRecognition(names: () => string) {
     speeds,
     progress,
     changing,
+    hints,
 
     async look(): Promise<void> {
       setModels(await available());
@@ -102,7 +122,7 @@ export function createRecognition(names: () => string) {
       const model = await getReady(name);
       let heard: Transcribed | undefined;
       try {
-        heard = await transcribe(model, sound, names(), preview, setProgress);
+        heard = await transcribe(model, sound, hints(), preview, setProgress);
       } finally {
         if (!preview) setProgress(undefined);
       }
@@ -117,7 +137,7 @@ export function createRecognition(names: () => string) {
     // spec: DIC#tidying-with-a-model
     // spec: DIC#reworking-with-a-model
     /** Tidies or reworks what was recognised, if a model was chosen for that. */
-    async change(how: "tidy" | "rework", text: string): Promise<Transcribed | undefined> {
+    async change(how: Change, text: string): Promise<Transcribed | undefined> {
       const name = choices()[how];
       if (name === NONE || !text) return undefined;
       const model = await getReady(name);
@@ -129,6 +149,36 @@ export function createRecognition(names: () => string) {
         const speed = `${(changed.took / 1000).toFixed(1)} s for ${text.length} characters`;
         setSpeeds((others) => ({ ...others, [how]: speed }));
         return changed;
+      } finally {
+        setChanging(undefined);
+      }
+    },
+
+    // spec: DIC#what-isnt-the-text
+    /**
+     * Finds what isn't meant for the text in what was said, after `before`, with the model chosen
+     * for that.
+     */
+    async sort(said: string, before: string): Promise<Aside[]> {
+      const name = choices().sort;
+      if (name === SERVICE || name === NONE) throw new Error("No model was chosen for that.");
+      const model = await getReady(name);
+      const letters = [...said];
+      const places = placesOf(said);
+      const told = [...before];
+      const earlier = placesOf(before).slice(-BEFORE);
+      const all = [...earlier.map((p) => clean(told, p)), ...places.map((p) => clean(letters, p))];
+      setChanging({ how: "sort", share: 0 });
+      try {
+        const { kinds = [], took } = await sort(model, all, earlier.length, (share) =>
+          setChanging({ how: "sort", share }),
+        );
+        const speed = `${(took / 1000).toFixed(1)} s for ${places.length} sentences`;
+        setSpeeds((others) => ({ ...others, sort: speed }));
+        return places.flatMap(([from, to], i) => {
+          const kind = kinds[i];
+          return kind ? [{ from, to, kind }] : [];
+        });
       } finally {
         setChanging(undefined);
       }

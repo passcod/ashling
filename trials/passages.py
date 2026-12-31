@@ -29,6 +29,12 @@ PASSAGES = [
   [("Zuko", "Zucco"), ("Meng", "Mang"), ("Li could", "Lee could")]),
  ("near misses", NAMES, 'The men had gone by the time Lily came down. Mark was on the main stair with his mending, and the ring of keys lay by the rook on the board. "Mean of them," she said, "to leave you the lee side." Mark shrugged. "Someone has to mind the lines." Guarding the gate was meant to be easy work, but Lin had never found it so. She sat and read until the wind rocked the lamps.',
   [("wind rocked", "wind. Rocked")]),
+ ("long speech", NAMES, '"No, no, just the bishop and his clerks, and the men who carried the chairs," said the boy. "They all went over in one boat. I don\'t know why they did that. My uncle says that it was the weather, but my uncle says that about everything. Anyway, we chose another one." He looked pleased with himself. Zuko wasn\'t sure that he should. "You chose a bishop?" "Well, not me. I was four."',
+  [("Zuko", "Sukho"), ("one boat. I", "one boat I")]),
+ ("explaining", OTHERS, '"The ferry used to go from the other side," Pell explained, pointing with his spoon. "It was before the bridge. There were two of them, and they\'d race. My father lost a hat that way. He never got it back, and he never stopped talking about it." Ilse had heard about the hat. She had heard about it twice that week. "What colour was it?" she asked. "Green. It was a terrible hat. You\'d have liked it."',
+  [("Pell", "Pal"), ("Ilse", "Ilsa")]),
+ ("speech then remark", NAMES, 'Meng closed the book. "We should go before they lock the doors. I\'ve been locked in once, and there\'s nothing to eat but the glue." I think that\'s funny enough. Okay, and then he answers. "You ate the glue?" "I tasted the glue. There\'s a difference." Then I need something about the lamps, because they\'ve been on the whole time. Meng put out the lamps one after another, and they went down in the dark.',
+  [("Meng closed", "Main closed"), ("Meng put", "Maine put")]),
 ]
 def heard(right, changes):
     text = right

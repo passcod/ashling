@@ -168,7 +168,7 @@ export function createDictation(page: Page) {
 
   const recognise = async (sound: Blob): Promise<string> => {
     const { text } = recognition.choices();
-    if (text === SERVICE) return transcribe(sound, names());
+    if (text === SERVICE) return transcribe(sound, recognition.hints());
     const samples = await samplesOf(sound);
     if (!enough(samples)) return "";
     return (await recognition.recognise(text, samples, false))?.text ?? "";
@@ -188,6 +188,13 @@ export function createDictation(page: Page) {
     });
   };
 
+  /** Finds what isn't meant for the text, or nothing if that isn't looked for. */
+  const sort = async (said: string, before: string): Promise<Aside[] | undefined> => {
+    const by = recognition.choices().sort;
+    if (by === NONE) return undefined;
+    return by === SERVICE ? findAsides(said, before) : recognition.sort(said, before);
+  };
+
   // spec: DIC#what-isnt-the-text
   /** Marks what isn't meant for the text in what was just put in, once that is known. */
   const mark = async (id: string, transcript: string, from: number): Promise<void> => {
@@ -201,7 +208,7 @@ export function createDictation(page: Page) {
         marks = shifted(marks, -start);
       } else {
         const before = letters.slice(0, start).join("").slice(-BEFORE);
-        marks = await findAsides(said, before);
+        marks = await sort(said, before);
         if (!marks) return;
         const others = (from > 0 && sorted.get(id)) || { length: 0, marks: [] };
         sorted.set(id, {
@@ -240,7 +247,12 @@ export function createDictation(page: Page) {
   };
 
   /** Puts in whatever of a transcript isn't in the text yet, or all of it again. */
-  const putIn = async (id: string, again: boolean): Promise<void> => {
+  const putIn = async (
+    id: string,
+    again: boolean,
+    /** Called right before it's in the text. */
+    ready = () => {},
+  ): Promise<void> => {
     const { transcript = "", placed, put } = await know(id);
     const letters = [...transcript];
     const from = placed && !again ? (put ?? letters.length) : 0;
@@ -249,6 +261,7 @@ export function createDictation(page: Page) {
     const tidied = await tidy(rest);
     // It's with the recording, for the next time.
     if (left) return;
+    ready();
     const editor = page.editor();
     const at = editor?.held(id) ?? editor?.cursor() ?? 0;
     const refusal = page.insert(at, rest, tidied, again ? undefined : layers.get(id));
@@ -335,9 +348,18 @@ export function createDictation(page: Page) {
         // oxlint-disable-next-line no-await-in-loop -- in the order they were said
         await hear(id, part.spoken ? part.sound : undefined, part.last ? undefined : part.through);
         now.parts.shift();
-        now.listener?.done();
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await putIn(id, false);
+        let shown = true;
+        // What was heard of it stays in sight until then.
+        const ready = () => {
+          if (shown) now.listener?.done();
+          shown = false;
+        };
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await putIn(id, false, ready);
+        } finally {
+          ready();
+        }
         setMessage((m) => (m?.startsWith(NOT_YET) ? undefined : m));
       }
     } catch (error) {
@@ -348,7 +370,8 @@ export function createDictation(page: Page) {
   const previewer = (): Preview | undefined => {
     const { preview, every, window } = recognition.choices();
     if (preview === NONE) return undefined;
-    if (preview === SERVICE) return (rate, changed) => new Remote(names(), rate, changed);
+    if (preview === SERVICE)
+      return (rate, changed) => new Remote(recognition.hints(), rate, changed);
     const hears = async (sound: Int16Array<ArrayBuffer>) =>
       (await recognition.recognise(preview, sound, true))?.text;
     return (rate, changed) => new Again(hears, { every, window }, rate, changed);

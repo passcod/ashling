@@ -15,6 +15,10 @@ export interface Choices extends Pace {
   text: string;
   /** What tidies that: the name of a model, or `NONE`. */
   tidy: string;
+  /** What tells notes and instructions from it: `SERVICE`, the name of a model, or `NONE`. */
+  sort: string;
+  /** Whether what recognises speech is told the names to expect, where it can be. */
+  hint: boolean;
   /** What can rework it into what would have been typed: the name of a model, or `NONE`. */
   rework: string;
   /** Whether to do that with each recording, once all of it is in the text. */
@@ -25,6 +29,8 @@ const USUAL: Choices = {
   preview: SERVICE,
   text: SERVICE,
   tidy: NONE,
+  sort: SERVICE,
+  hint: true,
   rework: NONE,
   always: false,
   every: 2,
@@ -49,8 +55,8 @@ export function sends({ preview, text }: Choices): boolean {
 }
 
 /** The models that are needed. */
-export function needed({ preview, text, tidy, rework }: Choices): string[] {
-  return [...new Set([preview, text, tidy, rework])].filter(
+export function needed({ preview, text, tidy, sort, rework }: Choices): string[] {
+  return [...new Set([preview, text, tidy, sort, rework])].filter(
     (name) => name !== SERVICE && name !== NONE,
   );
 }

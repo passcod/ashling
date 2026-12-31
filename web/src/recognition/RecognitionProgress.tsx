@@ -25,9 +25,11 @@ export function RecognitionProgress(props: { progress: Progress }) {
   );
 }
 
+const WHAT = { tidy: "Tidying", rework: "Reworking", sort: "Finding notes" };
+
 // spec: DIC#tidying-with-a-model
-export function ChangingProgress(props: { how: "tidy" | "rework"; share: number }) {
-  const what = () => (props.how === "tidy" ? "Tidying" : "Reworking");
+export function ChangingProgress(props: { how: "tidy" | "rework" | "sort"; share: number }) {
+  const what = () => WHAT[props.how];
   return (
     <div class="recognising">
       <progress aria-label={what()} max={1} value={props.share} />

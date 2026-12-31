@@ -30,6 +30,14 @@ function pauseFor(length: number): number {
   return length < 90 ? 0.8 : 0.5;
 }
 
+/** The same where it can't be told whether a sentence has ended. */
+function anyPauseFor(length: number): number {
+  if (length < 10) return 3;
+  if (length < 20) return 1.5;
+  if (length < 45) return 0.8;
+  return length < 90 ? 0.6 : 0.4;
+}
+
 /** Whether something heard so far has come to the end of a sentence. */
 export function ends(heard: string): boolean {
   return /(?<!\.\.)[.?!]["”'’)]*$/u.test(heard.trim());
@@ -76,10 +84,10 @@ export class Passages {
 
     const pause = (this.total - this.quiet) / this.rate;
     const length = (this.quiet - this.from) / this.rate;
-    const needed = pauseFor(length);
+    const needed = heard === undefined ? anyPauseFor(length) : pauseFor(length);
     const ended =
       pause >= LONG_PAUSE ||
-      (heard === undefined ? pause >= 2 * needed : pause >= needed && ends(heard)) ||
+      (pause >= needed && (heard === undefined || ends(heard))) ||
       (length >= LONG_PASSAGE && pause >= needed);
     if (!ended) return undefined;
     return this.cut(this.quiet + Math.round(Math.min(pause / 2, TAIL) * this.rate));
