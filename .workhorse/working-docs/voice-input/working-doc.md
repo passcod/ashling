@@ -212,7 +212,22 @@ Tried on 20 made-up sentences, 12 of them misheard:
 - Proposing doesn't, with Gemma 4 E2B: what was said was among its proposals for 3 of the 12. It mostly gave back what was heard.
 - Judging can't make up for that. It preferred a wrong proposal to what was heard ("a plea to the bishop" for "appeal to the bishop"), so it needs a way to turn all of them down.
 - Another recogniser could be what proposes, having heard the sound. Of the 43 places where Cohere's transcript of the author's recording differs from ElevenLabs, one of the Qwens agrees with ElevenLabs in 19.
-- Gemma did well at another job: putting punctuation and paragraphs in unplanned speech, and leaving out false starts. It kept to the words of two made-up examples, but put in few paragraphs.
+
+#### Reworking unplanned speech
+
+Reading out a draft and thinking aloud need different things: the first has to stay as it was said, and the second is too raw that way.
+So Gemma can also write what was said as it would have been typed, in a layer of its own, when the author asks for it.
+Unlike the tidying it writes freely, and is only checked afterwards: a part with too many new words, or too few left, stays as it was.
+That bends the rule that nothing is written by AI, so it's off until chosen, and would have to go in a mode without generative AI.
+
+Tried on nine made-up rambles of about 100 words:
+
+- Paragraphs came where the subject changed, false starts went, and misheard words that made no sense there were put right (brake for break, son for sun).
+- Writing that was already finished stayed exactly as it was.
+- It got a self-correction wrong once, making "third time this month. Second time. No, third" into "the third time this month, the second time", and twice made a doubt into a statement or dropped a short remark.
+- The example it's shown matters: a second one stopped it from taking out "like" where the author talked about the word.
+
+It hasn't been tried on real speech, or for how long it takes on a graphics processor.
 
 If they are good enough, but too slow or too large for a browser:
 
