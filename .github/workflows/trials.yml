@@ -1,35 +1,13 @@
-name: Quiet
+name: Sorting trials
 on:
   push:
     branches: [model-trials]
 permissions:
   contents: read
 jobs:
-  gpu:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        kind: [odesa, qwen]
-    env: { VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json }
+  gemma:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7
-        with: { node-version: 22 }
-      - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers ffmpeg >/dev/null
-          cd web && npm ci --ignore-scripts >/dev/null
-          cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-web@1.31.1 webgpu@0.6.2 esbuild >/dev/null
-          npx esbuild gpu.ts --bundle --platform=node --format=esm --external:webgpu --external:onnxruntime-web --alias:onnxruntime-web/webgpu=$PWD/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs --outfile=gpu.mjs
-          curl -sL https://github.com/openai/whisper/raw/main/tests/jfk.flac -o jfk.flac && ffmpeg -loglevel error -i jfk.flac -ac 1 -ar 16000 -f s16le clip.pcm
-          mkdir -p /tmp/m/lm
-          if [ "${{ matrix.kind }}" = odesa ]; then
-            U=https://github.com/passcod/ashling/releases/download/odesa-1-mini-onnx-1
-            for f in tokenizer.json tokenizer_config.json audio.onnx embed.onnx; do curl -sfL $U/$f -o /tmp/m/$f; done
-            for f in model.onnx model.onnx.data genai_config.json; do curl -sfL $U/lm.$f -o /tmp/m/lm/$f; done
-          else
-            pip install -q huggingface_hub --break-system-packages
-            python3 -c "from huggingface_hub import snapshot_download as d; d('danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU', revision='f7ece79fec3493330534cb818f43fbff4b9deb24', local_dir='/tmp/m')"
-          fi
-          node gpu.mjs ${{ matrix.kind }} /tmp/m
+      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q transformers accelerate pillow
+      - run: python trials/sort/gemma.py
