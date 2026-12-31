@@ -2,6 +2,7 @@ import { Tokenizer } from "@huggingface/tokenizers";
 import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import * as ort from "onnxruntime-web/webgpu";
 import { RATE } from "../listening/sound.js";
+import { keepAwake } from "./awake.js";
 import { largest, toHalves } from "./half.js";
 import { BANDS, embeddings, features } from "./mel.js";
 import { pieces } from "./pieces.js";
@@ -69,6 +70,8 @@ export class Qwen {
     // One at a time, as each is in memory twice while it's loaded.
     loading(1);
     const audio = await ort.InferenceSession.create(await bytes("audio.onnx"), gpu);
+    // There's only a device once something is loaded on it.
+    keepAwake((await ort.env.webgpu.device) as Parameters<typeof keepAwake>[0]);
     loading(2);
     const embed = await ort.InferenceSession.create(await bytes("embed.onnx"), gpu);
     loading(3);
