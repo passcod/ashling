@@ -155,7 +155,7 @@ It has Qwen3-ASR in two sizes, and Cohere Transcribe 2, all open (Apache 2.0), a
 - They end whatever they hear in a full stop, so the preview can't say whether a sentence has ended. Passages then end at pauses twice as long.
 - They give no times or probabilities for words.
 - Cohere's can be asked to leave in fillers and repeats, and is. It can't be told which names to expect.
-- Other open models lead the rankings, but none can be had for a browser: Odesa 1 Mini would have to be converted, and seems to be a Qwen3-ASR underneath. Ishiki's are 13 and 34 billion parameters.
+- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: that works on a short clip, and isn't offered yet. Ishiki's are 13 and 34 billion parameters.
 
 On the author's recording, compared with ElevenLabs once fillers are left out of both:
 
@@ -163,12 +163,30 @@ On the author's recording, compared with ElevenLabs once fillers are left out of
 | --- | --- | --- | --- | --- |
 | Qwen3-ASR 0.6B | 11.5% | 16 | 2 | 67 s |
 | Qwen3-ASR 1.7B | 7.7% | 0 | 3 | 73 s, in another run |
+| Qwen3-ASR 1.7B, told seven names | 6.6% | 0 | 0 | 73 s |
+| Cohere Transcribe 2 | 3.3% | 44 | 0 | 83 s |
 
-- That isn't good enough for the text, but may be for the preview. The larger one gave plausible wrong words, such as "sortilege" for "subterfuge".
+- Cohere's is good enough for the text. What it gets wrong is mostly names, and it writes no quotation marks. It also kept up as a preview, on a paragraph read aloud with every figure right.
+- Qwen's isn't good enough for the text, but may be for the preview. The larger one gave plausible wrong words, such as "sortilege" for "subterfuge".
 - Naming seven names helped the larger Qwen with some of them (Gaoling, Ba Sing Se, Li and most of Meng), but not every time.
 - ElevenLabs isn't always right either: without being told, it wrote "Garding" for Gaoling.
-- How Cohere's does isn't known yet.
 - They need a browser with a graphics processor it can use for this, with 16-bit floats.
+
+A second model can tidy what the first heard: Gemma 4 E2B (Apache 2.0, 3.2 GB to download, half of it a table that stays on the disk).
+It never writes freely.
+For each piece of the text it gets to pick between the changes that are allowed there, by how likely it finds them, so that a word that isn't one of the names to expect can't change.
+That keeps to what the [design notes](../../../docs/design-notes.md) say of nothing being written by AI.
+
+Left to write freely, on made-up passages with the faults that Cohere's transcripts have:
+
+- Qwen3 1.7B and Qwen3.5 0.8B missed most quotation marks, and Qwen3.5 2B rewrote passages.
+- Qwen3.5 4B put none in a whole dialogue, and changed names for others.
+- Gemma 4 E2B found nearly all, but reworded some sentences.
+
+Held to the allowed changes, on 13 passages that its settings were also chosen on, Gemma put in 48 of 53 quotation marks and 4 that don't belong, corrected 20 of 24 names, and took nothing for a name that wasn't one.
+It takes a thought for speech at times, and misses replies that nobody is said to say.
+It corrects names that sound close (Kiyoshi, Basingse, Maine for Meng, Lee for Li), and leaves those that are far off or that are words in small letters (gardening for Gaoling).
+More of a push towards names corrects no more of them, and makes names of ordinary words.
 
 If they are good enough, but too slow or too large for a browser:
 
