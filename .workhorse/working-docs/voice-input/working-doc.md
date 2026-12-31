@@ -190,6 +190,9 @@ Left to write freely, on made-up passages with the faults that Cohere's transcri
 Held to the allowed changes, on 13 passages that its settings were also chosen on, Gemma put in 48 of 53 quotation marks and 4 that don't belong, corrected 20 of 24 names, and took nothing for a name that wasn't one.
 It takes a thought for speech at times, and misses replies that nobody is said to say.
 It corrects names that sound close (Kiyoshi, Basingse, Maine for Meng, Lee for Li), and leaves those that are far off or that are words in small letters (gardening for Gaoling).
+On the author's recording it did less well: 29 of 47 quotation marks that ElevenLabs has too, and 22 that it doesn't.
+Many of those close and open again between two sentences of one speech, and others are around the author's remarks.
+It corrected Kyoshi, Li and Meng, and changed no other word.
 More of a push towards names corrects no more of them, and makes names of ordinary words.
 
 #### Sorting in the browser
@@ -206,6 +209,10 @@ Tried on 86 made-up sentences, 38 of them not story, with the weights as publish
 - Strands Decider is a decision model made of the same Gemma (Apache 2.0). It reads the text in both directions, which the browser build of Gemma doesn't: without that, it took 8 sentences of story for something else.
 - Both fail in the safer direction. Most of what they miss are questions and asides about the story that could be narration, and wording said again.
 - Luna hasn't been tried on these sentences, so the numbers can't be compared with its.
+- It can be chosen now, with plain Gemma. The question repeats the sentence, and a note is taken to be a little likelier right after another.
+- The 4-bit weights that the browser runs are less sure than the published ones, which those numbers are for. With 37 more sentences, and the same question and examples, 99 of 123 went in the right layer with the published weights, and 86 with the 4-bit ones.
+- With more examples and settings chosen for the 4-bit weights, that is 92. It takes 2 of 75 sentences of story for something else, and misses 17 of 48. Settings chosen without the dictation they're tried on also give 92, but take 4 for something else.
+- Anything tried here from now on should be tried with the weights that the browser runs.
 
 #### Asking, proposing and judging
 
@@ -232,6 +239,15 @@ Tried on nine made-up rambles of about 100 words:
 - The example it's shown matters: a second one stopped it from taking out "like" where the author talked about the word.
 
 It hasn't been tried on real speech, or for how long it takes on a graphics processor.
+
+#### Local by default
+
+Where this should go, if it becomes more than an experiment:
+
+- What the browser can recognise and tidy itself, it does, without the author choosing models.
+- Where it can't, nothing is sent to another company unless the author agreed to that. Without it, the recording is still made and kept, and can be transcribed on another of their devices that can, as recordings are in their account.
+- Names to expect may only be for the tidying, for every recogniser, as Cohere's can't be told them. For now that is a choice, to see what ElevenLabs loses by it.
+- None of this has been tried on a phone.
 
 If they are good enough, but too slow or too large for a browser:
 
