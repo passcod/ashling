@@ -1,0 +1,22 @@
+name: Model trials
+on:
+  push:
+    branches: [model-trials]
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: pip install -q onnx huggingface_hub requests numpy && python trials/layout.py
+  clean:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [Qwen/Qwen3-1.7B, Qwen/Qwen3.5-0.8B, Qwen/Qwen3.5-2B, Qwen/Qwen3.5-4B, google/gemma-4-E2B-it]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q transformers accelerate pillow
+      - run: python trials/clean.py ${{ matrix.model }}
