@@ -1,15 +1,17 @@
-name: Sorting trials
+name: Propose and judge
 on:
   push:
     branches: [model-trials]
 permissions:
   contents: read
 jobs:
-  strands:
+  pipeline:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q strands-decider && pip list | grep -i -E "strands|transformers|torch"
-      - run: python trials/sort/strands.py
+      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q strands-decider accelerate pillow
+      - run: python trials/sort/propose.py && rm -rf ~/.cache/huggingface/hub/models--google*
+      - run: python trials/sort/judge.py
