@@ -995,7 +995,7 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	assert_eq!(asked.lock().expect("lock").len(), first);
 
 	let offered = device.ask(&server, "GET", "/api/models", json!({})).await;
-	assert_eq!(offered.body.as_array().expect("models").len(), 3);
+	assert_eq!(offered.body.as_array().expect("models").len(), 4);
 	let model = &offered.body[0];
 	let folder = format!(
 		"{}/{}",
@@ -1026,6 +1026,10 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	] {
 		let (status, ..) = model_file(&server, &device, &other, None).await;
 		assert_eq!(status, StatusCode::NOT_FOUND, "{other}");
+	}
+	for model in offered.body.as_array().expect("models") {
+		let files = model["files"].as_array().expect("files");
+		assert!(files.iter().any(|file| file["name"] == "LICENSE"));
 	}
 	let nobody = Device::new();
 	let (status, ..) = model_file(&server, &nobody, &path, None).await;

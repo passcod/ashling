@@ -1,4 +1,4 @@
-//! Keeping the models that browsers can recognise speech with, so that they come from here.
+//! Keeping the models that browsers can recognise and tidy speech with, so that they come from here.
 
 use std::error::Error;
 
@@ -22,6 +22,8 @@ use crate::accounts::{Accounts, Refused};
 /// How many pieces of a file can be on their way to the storage. Each takes 5 MB of memory.
 const AT_ONCE: usize = 2;
 
+const LICENCE: &str = "LICENSE";
+
 const MISSING: Refused = Refused(StatusCode::NOT_FOUND, "The server doesn't have that model.");
 const BAD_RANGE: Refused = Refused(
 	StatusCode::RANGE_NOT_SATISFIABLE,
@@ -36,31 +38,43 @@ struct Published {
 	version: &'static str,
 	/// What browsers need of it, and its licence, which has to go wherever they do.
 	files: &'static [&'static str],
+	/// The licence, where it was published with only the name of it.
+	licence: Option<&'static str>,
 }
 
-const PUBLISHED: [Published; 3] = [
+const PUBLISHED: [Published; 4] = [
 	Published {
 		name: "qwen3-asr-0.6b",
 		repository: "danyalmalik/Qwen3-ASR-0.6B-ONNX-WebGPU",
 		version: "c2726734e3517767a0764d7e89703fe24a8f039c",
 		files: QWEN,
+		licence: None,
 	},
 	Published {
 		name: "qwen3-asr-1.7b",
 		repository: "danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU",
 		version: "f7ece79fec3493330534cb818f43fbff4b9deb24",
 		files: QWEN,
+		licence: None,
 	},
 	Published {
 		name: "cohere-transcribe-2",
 		repository: "danyalmalik/Cohere-Transcribe-2-ONNX-WebGPU",
 		version: "7a19d44abc48dff23bbb90e75f784c6ca5c517ab",
 		files: COHERE,
+		licence: None,
+	},
+	Published {
+		name: "gemma-4-e2b",
+		repository: "onnx-community/gemma-4-E2B-it-ONNX",
+		version: "6f21c99d7e18237f8d2ce92aadfdbfeba877f63a",
+		files: GEMMA,
+		licence: Some(include_str!("../../../LICENSE-APACHE")),
 	},
 ];
 
 const QWEN: &[&str] = &[
-	"LICENSE",
+	LICENCE,
 	"tokenizer_config.json",
 	"tokenizer.json",
 	"lm/genai_config.json",
@@ -71,13 +85,25 @@ const QWEN: &[&str] = &[
 ];
 
 const COHERE: &[&str] = &[
-	"LICENSE",
+	LICENCE,
 	"config.json",
 	"tokenizer_config.json",
 	"tokenizer.json",
 	"encoder.onnx",
 	"decoder.onnx",
 	"encoder.onnx.data",
+];
+
+/// Only what writes, without what sees and hears.
+const GEMMA: &[&str] = &[
+	LICENCE,
+	"config.json",
+	"tokenizer_config.json",
+	"tokenizer.json",
+	"onnx/embed_tokens_q4f16.onnx",
+	"onnx/decoder_model_merged_q4f16.onnx",
+	"onnx/embed_tokens_q4f16.onnx_data",
+	"onnx/decoder_model_merged_q4f16.onnx_data",
 ];
 
 #[derive(Serialize)]
@@ -184,12 +210,19 @@ impl Accounts {
 			repository,
 			version,
 			files,
+			licence,
 		} in PUBLISHED
 		{
 			let kept = records.model(name, version).await?;
 			for &file in files {
 				if kept.contains_key(file) {
 					info!("{name} has {file} already");
+					continue;
+				}
+				if let Some(licence) = licence.filter(|_| file == LICENCE) {
+					let mut writing = records.write_model_file(name, version, file).await?;
+					writing.write(licence.as_bytes());
+					writing.finish().await?;
 					continue;
 				}
 				let address = source.join(&format!("/{repository}/resolve/{version}/{file}"))?;
