@@ -7,10 +7,26 @@ permissions:
 jobs:
   odesa:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json }
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
       - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          curl -sL https://github.com/openai/whisper/raw/main/tests/jfk.flac -o jfk.flac && ffmpeg -loglevel error -i jfk.flac -ac 1 -ar 16000 -f s16le trials/tidy/clip.pcm
-          pip install -q --break-system-packages torch --index-url https://download.pytorch.org/whl/cpu && pip install -q --break-system-packages "transformers==5.27.1" huggingface_hub
-          python3 trials/odesa2.py
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers ffmpeg >/dev/null
+          pip install -q --break-system-packages torch --index-url https://download.pytorch.org/whl/cpu && pip install -q --break-system-packages onnx safetensors numpy huggingface_hub
+          (cd web && npm ci --ignore-scripts >/dev/null)
+          O="SperoAI/odesa-1-mini ccc89bf1a71db2c3f97f521a0a2b59862a6b71a7"; Q="Qwen/Qwen3-ASR-1.7B-hf bcd2b5b7f32b480ab5790554cfa8347f246a14f3"
+          python3 trials/swap.py $O /tmp/o; python3 trials/verify.py $O /tmp/o
+          python3 trials/swap.py $Q /tmp/q; python3 trials/verify.py $Q /tmp/q
+          python3 -c "
+          from huggingface_hub import hf_hub_download as g; import shutil
+          for d in ('/tmp/o/','/tmp/q/'):
+            for f in ('lm/genai_config.json','tokenizer.json','tokenizer_config.json'): shutil.copyfile(g('danyalmalik/Qwen3-ASR-1.7B-ONNX-WebGPU', f, revision='f7ece79fec3493330534cb818f43fbff4b9deb24'), d+f)"
+          for x in oqq qoq qqo; do mkdir /tmp/$x; cp -rs /tmp/q/* /tmp/$x/; done
+          ln -sf /tmp/o/audio.onnx /tmp/oqq/; ln -sf /tmp/o/embed.onnx /tmp/qoq/; ln -sf /tmp/o/lm/model.onnx.data /tmp/qqo/lm/
+          cd trials/tidy && npm init -y >/dev/null && npm i onnxruntime-web@1.31.1 webgpu@0.6.2 esbuild @huggingface/tokenizers@0.3.0 >/dev/null
+          npx esbuild gpu.ts --bundle --platform=node --format=esm --external:webgpu --external:onnxruntime-web --alias:onnxruntime-web/webgpu=$PWD/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs --outfile=gpu.mjs
+          curl -sL https://github.com/openai/whisper/raw/main/tests/jfk.flac -o jfk.flac && ffmpeg -loglevel error -i jfk.flac -ac 1 -ar 16000 -f s16le clip.pcm
+          for x in q oqq qoq qqo o; do node gpu.mjs asr /tmp/$x || true; done
