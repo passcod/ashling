@@ -8,7 +8,7 @@ import type { Files } from "../recognition/store.js";
 import { Edits } from "./edits.js";
 import { faithful } from "./faithful.js";
 import { prompt, reworkPrompt, sections } from "./prompt.js";
-import { KINDS, LETTERS, passages, question } from "./sorting.js";
+import { LETTERS, likeliestRun, passages, question } from "./sorting.js";
 import { Table } from "./table.js";
 import { type Place, outputs, places } from "./weights.js";
 
@@ -27,8 +27,6 @@ const LIKELIEST = 24;
  */
 const NAME = 6;
 const QUOTE = { open: 3, close: 0, again: 0 };
-/** How much likelier than it seems to take a sentence to be the text itself, to be on the safe side. */
-const STORY = 0;
 /** How many tokens before a new one decide how it's written. */
 const CONTEXT = 4;
 
@@ -189,7 +187,7 @@ export class Gemma {
     through: (done: number) => void,
   ): Promise<(AsideKind | undefined)[]> {
     const letters = [...LETTERS].map((letter) => this.encode(letter)[0]!);
-    const kinds: (AsideKind | undefined)[] = [];
+    const scores: number[][] = [];
     for (const { prompt: asked, asked: numbers } of passages(sentences, start)) {
       // oxlint-disable no-await-in-loop -- there's only one graphics processor
       const read = this.encode(asked);
@@ -203,16 +201,15 @@ export class Gemma {
             true,
           );
           for (const tensor of Object.values(after.cache)) tensor.dispose();
-          const scores = letters.map((l, k) => fromHalf(after.bits[l]!) + (k === 0 ? STORY : 0));
-          kinds.push(KINDS[scores.indexOf(Math.max(...scores))]![0]);
-          through(kinds.length);
+          scores.push(letters.map((letter) => fromHalf(after.bits[letter]!)));
+          through(scores.length);
         }
       } finally {
         for (const tensor of Object.values(cache)) tensor.dispose();
       }
       // oxlint-enable no-await-in-loop
     }
-    return kinds;
+    return likeliestRun(scores);
   }
 
   /** Changes a text a section at a time, each apart from the space after it. */

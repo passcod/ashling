@@ -7,22 +7,17 @@ permissions:
 jobs:
   tidy:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        way: ["3 3 3", "3 0 0", "3 -2 -2", "2 -2 0", "3 0 -3", "1.5 0 0"]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: |
-          set -- ${{ matrix.way }}
-          sed -i "s/^const QUOTE = .*/const QUOTE = { open: $1, close: $2, again: $3 };/" web/src/tidying/gemma.ts; grep "^const QUOTE" web/src/tidying/gemma.ts
           cd web && npm ci --ignore-scripts >/dev/null
           cd ../trials/tidy && npm init -y >/dev/null && npm i onnxruntime-node esbuild >/dev/null
           npx esbuild main.ts --bundle --platform=node --format=esm --alias:onnxruntime-web/webgpu=./shim.mjs --external:onnxruntime-node --outfile=main.mjs
           sed -i 's/keepAwake(await/(()=>{})(await/' main.mjs
           python -c "import sys,json; sys.path.insert(0,'..'); from passages import *; json.dump([dict(label=l,names=n.splitlines(),given=heard(r,c),right=r) for l,n,r,c in PASSAGES],open('passages.json','w'))"
+          python -c "import sys,json; sys.path.insert(0,'../sort'); from dictations import D; json.dump(D,open('dictations.json','w'))"
           pip install -q huggingface_hub
           python -c "from huggingface_hub import snapshot_download as d; d('onnx-community/gemma-4-E2B-it-ONNX', revision='6f21c99d7e18237f8d2ce92aadfdbfeba877f63a', local_dir='/tmp/gemma', allow_patterns=['*.json','onnx/embed_tokens_q4f16*','onnx/decoder_model_merged_q4f16.onnx','onnx/decoder_model_merged_q4.onnx*'])"
           echo > /tmp/gemma/onnx/decoder_model_merged_q4f16.onnx_data

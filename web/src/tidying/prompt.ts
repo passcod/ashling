@@ -2,12 +2,16 @@
 const MOST = 1200;
 
 const RULES = `You copy-edit a novelist's dictated text. Write the text again with only these repairs:
-- Put double quotation marks around the words that characters say aloud. Dictation leaves these marks out, so look for them in every line. Reported speech, thoughts, narration and the author's own remarks get none.
+- Put double quotation marks around the words that characters say aloud. Dictation leaves these marks out, so look for them in every line. One pair goes around all that a character says without a break, however many sentences that is. Reported speech, thoughts, narration and the author's own remarks get none.
 - Where a word sounds like one of the names given and makes no sense as itself, write the name.
 - Join sentences that were cut in two by mistake: remove the stray full stop or capital letter, or put in the missing comma.
 Keep every other word exactly as it is, including repeats, mistakes and slang. Don't shorten, improve, answer or comment. Write only the text.`;
 
 const EXAMPLES = [
+  [
+    "Names: Oban, Marguerite\n\nText: The keeper shook his head. It's been shut since the storm, he said. Nobody goes up there. I wouldn't go myself, and I've got the key. The stairs are rotten, and that's only the. Bottom half. Oban looked at the tower. I should say how tall it is. Well, he said, that settles it. Does it? Marguerite asked. You said that about the bridge. You said it about the boat, too, and look what happened.",
+    'The keeper shook his head. "It\'s been shut since the storm," he said. "Nobody goes up there. I wouldn\'t go myself, and I\'ve got the key. The stairs are rotten, and that\'s only the bottom half." Oban looked at the tower. I should say how tall it is. "Well," he said, "that settles it." "Does it?" Marguerite asked. "You said that about the bridge. You said it about the boat, too, and look what happened."',
+  ],
   [
     "Names: Oban, Marguerite\n\nText: Oban wasn't sure what she meant. The boat's gone, she said again. It was. He had seen that from the window. When did you notice? She looked at him as if he had. Asked something else. This morning, she said, before you were up. He wondered what he should have said. Do you want it back? I want to know who took it.",
     'Oban wasn\'t sure what she meant. "The boat\'s gone," she said again. It was. He had seen that from the window. "When did you notice?" She looked at him as if he had asked something else. "This morning," she said, "before you were up." He wondered what he should have said. "Do you want it back?" "I want to know who took it."',
