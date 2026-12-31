@@ -533,7 +533,21 @@ export function App(props: { session: Session; library: Library; sync: Sync }) {
                   <li class={{ active: layer().active }} style={{ "--c": colour(layer().id) }}>
                     <div class="layer-head">
                       <span class="swatch" />
-                      <span class="label">{layer().label}</span>
+                      <input
+                        class="label"
+                        aria-label="Layer name"
+                        maxlength={100}
+                        value={layer().label}
+                        disabled={locked()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
+                        onChange={(e) => {
+                          const name = e.currentTarget.value.trim() || undefined;
+                          act((core) => core.renameLayer(layer().id, name));
+                          e.currentTarget.value = layer().label;
+                        }}
+                      />
                       <Show when={layer().active}>
                         <span class="tag">active</span>
                       </Show>

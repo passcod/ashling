@@ -62,6 +62,18 @@ export function near(words: string, name: string): boolean {
   return begins && apart(heard, expected) / Math.max(heard.length, expected.length) <= off;
 }
 
+function distance(words: string, name: string): number {
+  return apart(sound(words), sound(name));
+}
+
+/** Whether words sound more like a name together than without the first or the last of them. */
+function together(words: string[], name: string): boolean {
+  if (words.length === 1) return true;
+  const off = (some: string[]) => distance(some.join(" "), name);
+  const all = off(words);
+  return all < off(words.slice(1)) && all < off(words.slice(0, -1));
+}
+
 export interface Mishearing {
   /** The words that may be a name, by character. */
   from: number;
@@ -79,6 +91,14 @@ export function mishearings(text: string, names: string[]): Mishearing[] {
   for (const name of names) {
     const most = name.split(/\s+/u).length + MORE;
     for (const [i, first] of words.entries()) {
+      // Heard as it is.
+      if (
+        text.startsWith(name, first.from) &&
+        !/^[\p{L}\p{M}]/u.test(text.slice(first.from + name.length))
+      ) {
+        continue;
+      }
+      let closest: { heard: Mishearing; off: number } | undefined;
       for (let count = 1; count <= most && i + count <= words.length; count += 1) {
         const last = words[i + count - 1]!;
         const between = text.slice(first.from, last.to);
@@ -86,10 +106,16 @@ export function mishearings(text: string, names: string[]): Mishearing[] {
         if (/[.,;:?!"“”\n]/u.test(between)) break;
         for (const to of new Set([last.to, last.to - last.own])) {
           const heard = text.slice(first.from, to);
-          if (heard.split(/\s+/u).every((word) => COMMON.has(word))) continue;
-          if (heard !== name && near(heard, name)) found.push({ from: first.from, to, name });
+          const each = heard.split(/\s+/u);
+          if (each.every((word) => COMMON.has(word))) continue;
+          if (!near(heard, name) || !together(each, name)) continue;
+          const off = distance(heard, name);
+          if (!closest || off < closest.off) {
+            closest = { heard: { from: first.from, to, name }, off };
+          }
         }
       }
+      if (closest) found.push(closest.heard);
     }
   }
   return found;
