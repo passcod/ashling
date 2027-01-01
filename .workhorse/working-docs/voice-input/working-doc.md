@@ -143,18 +143,20 @@ Left for later: speaking into the phone while writing on the computer. Only one 
 ## Recognition on the author's own device
 
 An experiment, for finding out whether a model that runs in the browser is good enough.
-It has Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2, all open (Apache 2.0), and lets the author mix them with ElevenLabs.
+It has Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2 (Apache 2.0), and Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), all open, and lets the author mix them with ElevenLabs.
 
 | Model | To download | Word errors on 73 clips of LibriSpeech, in Chrome, as published |
 | --- | --- | --- |
 | Qwen3-ASR 0.6B | 0.7 GB | 4.2% |
 | Qwen3-ASR 1.7B | 1.5 GB | 3.3% |
 | Cohere Transcribe 2 | 1.5 GB | 2.6% |
+| Parakeet TDT 0.6B v3 | 0.5 GB | 3.2% |
 
 - These models can't stream. For the preview, the latest sound is gone over again every few seconds, back to the last pause or for as long as is chosen, and the oldest of it is settled when it gets too long.
 - They end whatever they hear in a full stop, so the preview can't say whether a sentence has ended. Passages then end at pauses twice as long.
 - They give no times or probabilities for words.
 - Cohere's can be asked to leave in fillers and repeats, and is. It can't be told which names to expect.
+- Parakeet is there for lighter use, and for the preview while Cohere's does the text. It can't be told names either. It hasn't been tried on the author's recording.
 - Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: the result is published as a [release](https://github.com/passcod/ashling/releases/tag/odesa-1-mini-onnx-1), and is there to choose. Ishiki's are 13 and 34 billion parameters.
 
 On the author's recording, compared with ElevenLabs once fillers are left out of both:
@@ -247,7 +249,7 @@ Where this should go, if it becomes more than an experiment:
 - What the browser can recognise and tidy itself, it does, without the author choosing models.
 - Where it can't, nothing is sent to another company unless the author agreed to that. Without it, the recording is still made and kept, and can be transcribed on another of their devices that can, as recordings are in their account.
 - Names to expect may only be for the tidying, for every recogniser, as Cohere's can't be told them. For now that is a choice, to see what ElevenLabs loses by it.
-- None of this has been tried on a phone.
+- On the author's phone, a Galaxy S21, the tab crashed after the first few words with Cohere's, which did run there in a native app. Two models at once need the memory of both.
 
 If they are good enough, but too slow or too large for a browser:
 
