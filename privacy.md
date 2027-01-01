@@ -43,20 +43,21 @@ Ashling runs on [Fly.io](https://fly.io/legal/privacy-policy/), and documents an
 They handle your documents and recordings, and the internet address you connect from, in order to provide those services.
 They may do so outside the country you live in.
 
-When you ask for a recording to be transcribed, or have chosen to have Ashling write as you speak, the sound is sent through Ashling's server to [ElevenLabs](https://elevenlabs.io/privacy-policy), with the names and unusual words you gave.
+Your speech is recognised in your browser where it can do that, and then neither the sound nor the text is sent to another company.
+
+Where it can't, or if you choose ElevenLabs in your account's settings, the sound of a recording that you ask to be transcribed, or make while Ashling writes as you speak, is sent through Ashling's server to [ElevenLabs](https://elevenlabs.io/privacy-policy), with the names and unusual words you gave.
 The transcript is kept with the recording, and goes in your document.
 ElevenLabs does keep what it is sent, under its own policy, and may use it to improve its services.
 It isn't told who you are, but a recording is of your voice, and of whatever you say.
 Writing as you speak sends the sound while you are still recording, and twice: once for the words you see as you go, and once for those that go in your document.
-You are asked before the first time, and can turn it off next to your recordings.
+You are asked before the first time, and can turn it off in your account's settings.
 Nothing is sent to ElevenLabs unless you ask for a transcription or have turned that on.
-You can also choose to have your speech recognised in your browser, where it can do that: next to your recordings, for the words you see as you go, for those that go in your document, or both.
-The sound isn't sent to ElevenLabs for whichever you choose that for.
+Below your recordings it says whether transcribing sends them there.
 
-If yours is the first account made on this server, which is its operator's, each transcript is then sent to [GitHub Copilot](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), and by it to the company behind the AI model it uses.
+If yours is the first account made on this server, which is its operator's, each transcript that came from ElevenLabs is then sent to [GitHub Copilot](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), and by it to the company behind the AI model it uses.
 The model sorts the sentences that are notes to yourself from those meant for your text; it doesn't write anything.
 Transcripts from other accounts aren't sent there.
-You can also choose, next to your recordings, to have that done in your browser or not at all, and then they aren't sent there either.
+You can choose in your account's settings to have that done in your browser or not at all, and then they aren't sent there either, or to have it done for every transcript.
 
 ## Tracking
 

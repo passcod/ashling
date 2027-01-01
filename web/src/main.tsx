@@ -59,7 +59,14 @@ async function showAccount(sync: Sync, signal: AbortSignal, invite: string): Pro
   const now = await standing();
   if (signal.aborted) return;
   sync.stands(now);
-  show(() => <AccountPage standing={now} invite={invite} changed={(to) => sync.stands(to)} />);
+  show(() => (
+    <AccountPage
+      standing={now}
+      invite={invite}
+      changed={(to) => sync.stands(to)}
+      sound={(recording) => sync.recordings.sound(recording)}
+    />
+  ));
 }
 
 async function showDocument(

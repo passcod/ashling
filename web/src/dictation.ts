@@ -9,25 +9,20 @@ import { Remote } from "./listening/remote.js";
 import { after, enough, samplesOf } from "./listening/sound.js";
 import { NARROW } from "./narrow.js";
 import { type Aside, type LayerId, withoutFillers } from "./pkg/ashling_wasm.js";
-import { NONE, SERVICE, sends } from "./recognition/choices.js";
-import { createRecognition } from "./recognition/recognition.js";
+import { NONE, SERVICE } from "./recognition/choices.js";
+import { recognition as theRecognition } from "./recognition/recognition.js";
 import type { RecordingSync } from "./recording-sync.js";
 import { Recorder, type Recording, Recordings, type Revision } from "./recordings.js";
 
-/** Where the names to expect are kept in this browser. */
-const NAMES = "ashling-names";
-/** Whether to write what is said while recording, once that has been answered. */
-const LIVE = "ashling-live";
-/** The answers to that. The last is a yes to it being recognised in the browser, and only there. */
-const YES = "yes";
-const NO = "no";
-const HERE = "here";
 /** How much of what was said before a passage to go by when sorting it, in characters. */
 const BEFORE = 1000;
 
 const NOT_PUT_IN = "The transcript is ready, but couldn't be put in. It's with the recording.";
 const NOT_YET =
   "Some of what you said isn't in the text yet. It's recorded, and Ashling keeps trying.";
+
+const NOT_SENT =
+  "This browser couldn't recognise it. Press Transcribe next to the recording to have ElevenLabs do it instead.";
 
 /** A recording being written as it's made. */
 interface Writing {
@@ -89,13 +84,11 @@ export function createDictation(page: Page) {
   const [time, setTime] = createSignal(0);
   /** The recordings being transcribed, or waiting for it. */
   const [transcribing, setTranscribing] = createSignal<string[]>([]);
-  const [names, setNames] = createSignal(localStorage.getItem(NAMES) ?? "");
-  const [live, setLive] = createSignal([YES, HERE].includes(localStorage.getItem(LIVE) ?? ""));
   /** Whether to ask about that before recording. */
   const [asking, setAsking] = createSignal(false);
   /** Whether the recording being made is written as it is. */
   const [writing, setWriting] = createSignal(false);
-  const recognition = createRecognition(names);
+  const recognition = theRecognition();
   let current: Recorder | undefined;
   let currentWriting: Writing | undefined;
   /** The layers that the transcripts put in are in, by recording. */
@@ -140,6 +133,7 @@ export function createDictation(page: Page) {
 
   onSettled(() => {
     refresh().catch(say);
+    if (page.signedIn()) void recognition.look();
     page.sync.onChange = () => void refresh().catch(say);
     page.sync.soon();
     const ticking = setInterval(() => {
@@ -166,8 +160,12 @@ export function createDictation(page: Page) {
     else await (await Recordings.all()).revise(id, revision);
   };
 
-  const recognise = async (sound: Blob): Promise<string> => {
+  /** What is said in some sound, which the author may have `asked` for. */
+  const recognise = async (sound: Blob, asked: boolean): Promise<string> => {
+    await recognition.look();
     const { text } = recognition.choices();
+    // spec: DIC#what-is-used-by-default
+    if (text === SERVICE && !asked && !recognition.maySend()) throw new Error(NOT_SENT);
     if (text === SERVICE) return transcribe(sound, recognition.hints());
     const samples = await samplesOf(sound);
     if (!enough(samples)) return "";
@@ -175,8 +173,13 @@ export function createDictation(page: Page) {
   };
 
   /** Has more of a recording transcribed, up to `through` or else all that is left. */
-  const hear = async (id: string, sound: Blob | undefined, through?: number): Promise<void> => {
-    const heard = sound ? await recognise(sound) : "";
+  const hear = async (
+    id: string,
+    sound: Blob | undefined,
+    asked: boolean,
+    through?: number,
+  ): Promise<void> => {
+    const heard = sound ? await recognise(sound, asked) : "";
     const { transcript, placed, put } = await know(id);
     if (!heard) return note(id, { through });
     const inText = placed ? (put ?? [...(transcript ?? "")].length) : undefined;
@@ -293,6 +296,7 @@ export function createDictation(page: Page) {
 
   const rework = ({ id }: Recording): Promise<void> => {
     setMessage(undefined);
+    if (!recognition.agree()) return Promise.resolve();
     setTranscribing((ids) => [...ids, id]);
     queue = queue.then(async () => {
       await reworkNow(id);
@@ -304,10 +308,13 @@ export function createDictation(page: Page) {
   // spec: DIC#transcription
   /**
    * Puts what was said in the document, having it transcribed first if it hasn't been.
-   * What is in it already is only put in `again` if asked.
+   * What is in it already is only put in `again` if that's wanted. `asked` is whether the author
+   * asked for this recording.
    */
-  const write = (recording: Recording, again = false): Promise<void> => {
+  const write = (recording: Recording, again = false, asked = true): Promise<void> => {
     setMessage(undefined);
+    const unheard = recording.transcript === undefined || recording.through !== undefined;
+    if (asked && unheard && !recognition.agree()) return Promise.resolve();
     const { id } = recording;
     const editor = page.editor();
     if (editor?.held(id) === undefined) editor?.hold(id);
@@ -319,7 +326,7 @@ export function createDictation(page: Page) {
         const { transcript, through } = known;
         if (transcript === undefined || through !== undefined) {
           const sound = await page.sync.sound(known);
-          await hear(id, through === undefined ? sound : await after(sound, through));
+          await hear(id, through === undefined ? sound : await after(sound, through), asked);
           if ((await know(id)).transcript === undefined) {
             throw new Error("No words were heard in that recording.");
           }
@@ -346,7 +353,12 @@ export function createDictation(page: Page) {
     try {
       for (let part; !now.lost && (part = now.parts[0]);) {
         // oxlint-disable-next-line no-await-in-loop -- in the order they were said
-        await hear(id, part.spoken ? part.sound : undefined, part.last ? undefined : part.through);
+        await hear(
+          id,
+          part.spoken ? part.sound : undefined,
+          false,
+          part.last ? undefined : part.through,
+        );
         now.parts.shift();
         let shown = true;
         // What was heard of it stays in sight until then.
@@ -372,8 +384,11 @@ export function createDictation(page: Page) {
     if (preview === NONE) return undefined;
     if (preview === SERVICE)
       return (rate, changed) => new Remote(recognition.hints(), rate, changed);
-    const hears = async (sound: Int16Array<ArrayBuffer>) =>
-      (await recognition.recognise(preview, sound, true))?.text;
+    const hears = async (sound: Int16Array<ArrayBuffer>) => {
+      // It may have turned out to be too much since.
+      if (recognition.choices().preview !== preview) return undefined;
+      return (await recognition.recognise(preview, sound, true))?.text;
+    };
     return (rate, changed) => new Again(hears, { every, window }, rate, changed);
   };
 
@@ -400,13 +415,14 @@ export function createDictation(page: Page) {
 
   const record = async () => {
     // spec: DIC#writing-while-recording
-    const answer = localStorage.getItem(LIVE);
-    const sent = sends(recognition.choices());
-    if (page.signedIn() && (answer === null || (answer === HERE && sent))) {
+    setStarting(true);
+    if (page.signedIn()) await recognition.look();
+    if (page.signedIn() && recognition.unanswered()) {
       setAsking(true);
+      setStarting(false);
       return;
     }
-    setStarting(true);
+    if (recognition.live() && page.signedIn()) void recognition.prepare();
     await attempt(async (recordings) => {
       const started = await Recorder.start(recordings, page.document, {
         trouble: (reason) =>
@@ -421,7 +437,7 @@ export function createDictation(page: Page) {
           // spec: DIC#recording
           if (!asked) setMessage("Recording stopped: the microphone was lost.");
           if (wanted === recording.id || currentWriting) {
-            void write(recording);
+            void write(recording, false, wanted === recording.id);
           } else {
             page.editor()?.release(recording.id);
           }
@@ -436,7 +452,7 @@ export function createDictation(page: Page) {
         return;
       }
       page.editor()?.hold(started.id);
-      if (live() && page.signedIn()) {
+      if (recognition.live() && page.signedIn()) {
         const now = await listen(started);
         // It may have ended meanwhile.
         if (current !== started) {
@@ -487,24 +503,12 @@ export function createDictation(page: Page) {
     recorder,
     time,
     transcribing,
-    names,
-    live,
     asking,
     writing,
     recognition,
-    /** Settles whether to write what is said while recording. */
-    writeLive(chosen: boolean) {
-      setLive(chosen);
-      const yes = sends(recognition.choices()) ? YES : HERE;
-      localStorage.setItem(LIVE, chosen ? yes : NO);
-    },
     answered() {
       setAsking(false);
       focus();
-    },
-    expect(to: string) {
-      setNames(to);
-      localStorage.setItem(NAMES, to);
     },
     attempt,
     record,

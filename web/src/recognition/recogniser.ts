@@ -1,5 +1,13 @@
 import { models as offered } from "../account.js";
-import type { Answered, Asked, Model, Progress, Transcribed } from "./models.js";
+import {
+  type Answered,
+  type Asked,
+  type Model,
+  type Progress,
+  type Transcribed,
+  kindOf,
+} from "./models.js";
+import { NO_ROOM, prune } from "./store.js";
 
 /** Where the models last offered are kept, for when the server can't be reached. */
 const MODELS = "ashling-models";
@@ -47,15 +55,22 @@ function begin(): Worker {
     if ("failed" in data) asker?.failed(new Error(data.failed));
     else asker?.done(data.done);
   });
-  begun.addEventListener("error", (event) => {
-    // Another one is begun the next time.
-    worker = undefined;
-    begun.terminate();
-    const all = [...waiting.values()];
-    waiting.clear();
-    for (const { failed } of all) failed(new Error(event.message || "It stopped working."));
-  });
+  begun.addEventListener("error", (event) => restart(event.message || "It stopped working."));
   return begun;
+}
+
+/** Ends whatever goes on, and has another worker begun the next time. */
+export function restart(reason = "It was stopped for something else that failed."): void {
+  worker?.terminate();
+  worker = undefined;
+  const all = [...waiting.values()];
+  waiting.clear();
+  for (const { failed } of all) failed(new Error(reason));
+}
+
+/** Whether something went wrong for want of room to keep it in. */
+export function noRoom(error: unknown): boolean {
+  return error instanceof Error && error.message === NO_ROOM;
 }
 
 function ask(request: Request, meanwhile: Meanwhile = {}): Promise<Transcribed | undefined> {
@@ -74,21 +89,26 @@ function ask(request: Request, meanwhile: Meanwhile = {}): Promise<Transcribed |
 export async function able(): Promise<boolean> {
   interface Adapter {
     features: Set<string>;
+    info?: { isFallbackAdapter?: boolean };
   }
   const { gpu } = navigator as { gpu?: { requestAdapter(): Promise<Adapter | null> } };
   const adapter = await gpu?.requestAdapter().catch(() => null);
-  return adapter?.features.has("shader-f16") ?? false;
+  // Without a graphics processor, a browser may pretend to have one, which takes forever.
+  if (!adapter || adapter.info?.isFallbackAdapter) return false;
+  return adapter.features.has("shader-f16");
 }
 
 /** The models there are to choose from. */
 export async function available(): Promise<Model[]> {
   if (!(await able())) return [];
   try {
-    const models = await offered();
+    const models = (await offered()).filter((m) => kindOf(m.name));
     localStorage.setItem(MODELS, JSON.stringify(models));
+    if (models.length > 0) await prune(models).catch(() => {});
     return models;
   } catch {
-    return JSON.parse(localStorage.getItem(MODELS) ?? "[]") as Model[];
+    const kept = JSON.parse(localStorage.getItem(MODELS) ?? "[]") as Model[];
+    return kept.filter((m) => kindOf(m.name));
   }
 }
 
@@ -117,11 +137,10 @@ export async function clear(): Promise<void> {
 export function transcribe(
   model: Model,
   sound: Int16Array<ArrayBuffer>,
-  names: string,
   preview: boolean,
   progress: (progress: Progress) => void,
 ): Promise<Transcribed | undefined> {
-  return ask({ ask: "transcribe", model, sound, names, preview }, { progress });
+  return ask({ ask: "transcribe", model, sound, preview }, { progress });
 }
 
 /** Tidies what was recognised, or reworks it. `tidied` is told how much of it is, from 0 to 1. */

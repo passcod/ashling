@@ -5,6 +5,8 @@ const FOLDER = "models";
 /** How many times to go on with a download that broke off, and how long to wait, in milliseconds. */
 const TRIES = 5;
 const WAIT = 2000;
+/** What is said when the browser has no room for a model. */
+export const NO_ROOM = "There isn't enough room for it in this browser.";
 
 interface Writer {
   getSize(): number;
@@ -16,6 +18,11 @@ interface Writer {
 
 /** What only workers can do with a file. */
 type Handle = FileSystemFileHandle & { createSyncAccessHandle(): Promise<Writer> };
+
+/** What a model is kept under. */
+function keptAs({ name, version }: Model): string {
+  return `${name}@${version}`;
+}
 
 async function folder(name: string): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
@@ -58,7 +65,7 @@ async function fill(
       } catch (error) {
         if (error instanceof Refusal) throw error;
         if (error instanceof DOMException && error.name === "QuotaExceededError") {
-          throw new Refusal("There isn't enough room for it in this browser.");
+          throw new Refusal(NO_ROOM);
         }
         if (at > before) tried = 0;
         if (tried >= TRIES) throw error;
@@ -84,7 +91,7 @@ export async function files(
   base: string,
   arrived: (bytes: number) => void,
 ): Promise<Files> {
-  const kept = await folder(`${model.name}@${model.version}`);
+  const kept = await folder(keptAs(model));
   const handles = new Map<string, Handle>();
   let before = 0;
   for (const { name, size } of model.files) {
@@ -120,6 +127,32 @@ export async function own(address: string): Promise<ArrayBuffer> {
   await Promise.all((await cache.keys()).map((old) => cache.delete(old)));
   await cache.put(address, response.clone());
   return response.arrayBuffer();
+}
+
+/** How much of a model is yet to be downloaded, in bytes. */
+export async function missing(model: Model): Promise<number> {
+  const root = await navigator.storage.getDirectory();
+  const kept = await root
+    .getDirectoryHandle(FOLDER)
+    .then((models) => models.getDirectoryHandle(keptAs(model)))
+    .catch(() => undefined);
+  const left = model.files.map(async ({ name, size }) => {
+    const handle = await kept?.getFileHandle(name.replaceAll("/", "_")).catch(() => undefined);
+    return size - ((await handle?.getFile())?.size ?? 0);
+  });
+  return (await Promise.all(left)).reduce((sum, bytes) => sum + bytes, 0);
+}
+
+/** Deletes the models in the browser that aren't any of these. */
+export async function prune(models: Model[]): Promise<void> {
+  const root = await navigator.storage.getDirectory();
+  const kept = await root.getDirectoryHandle(FOLDER).catch(() => undefined);
+  if (!kept) return;
+  const wanted = new Set(models.map(keptAs));
+  const { keys } = kept as unknown as { keys: () => AsyncIterable<string> };
+  const old: string[] = [];
+  for await (const name of keys.call(kept)) if (!wanted.has(name)) old.push(name);
+  await Promise.all(old.map((name) => kept.removeEntry(name, { recursive: true })));
 }
 
 /** Deletes every model in the browser. */

@@ -4,7 +4,7 @@ import { RATE } from "../listening/sound.js";
 export const HOP = 160;
 export const BANDS = 128;
 /** How much of the sound a frame is of, in samples. */
-export const WINDOW = 400;
+const WINDOW = 400;
 
 /** Slaney's mel scale: even up to 1 kHz, and logarithmic from there. */
 function toHertz(mel: number): number {

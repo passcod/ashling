@@ -3,13 +3,16 @@ import type { Dictation } from "./dictation.js";
 import { download, fileName } from "./files.js";
 import { lasting } from "./lasting.js";
 import { NONE, SERVICE, sends } from "./recognition/choices.js";
-import { RecognitionProgress, ChangingProgress } from "./recognition/RecognitionProgress.js";
-import { RecognitionSettings } from "./recognition/RecognitionSettings.js";
+import {
+  ChangingProgress,
+  GettingReady,
+  RecognitionProgress,
+} from "./recognition/RecognitionProgress.js";
 import { type Recording, partial, unsent } from "./recordings.js";
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function called(recording: Recording): string {
+export function called(recording: Recording): string {
   return recording.name || when.format(recording.at);
 }
 
@@ -21,9 +24,15 @@ function extension(type: string): string {
 // spec: DIC#recording
 export function RecordingBar(props: { dictation: Dictation; signedIn: boolean }) {
   const { recorder, message, trouble, transcribing, time, stop } = props.dictation;
-  const { asking, answered, writing, writeLive, record, recognition } = props.dictation;
+  const { asking, answered, writing, record, recognition } = props.dictation;
+  // spec: DIC#reworking-with-a-model
+  const reworks = () => {
+    const { rework, always } = recognition.choices();
+    return always && rework !== NONE;
+  };
   const answer = (wanted: boolean) => {
-    writeLive(wanted);
+    recognition.writeLive(wanted);
+    if (wanted) recognition.allow();
     answered();
     // The microphone can only be asked for from here, as the click is what allows it.
     void record();
@@ -37,6 +46,10 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
             {sends(recognition.choices())
               ? "The sound is then sent to ElevenLabs while you record."
               : "The sound is recognised in this browser."}{" "}
+            {recognition.agreed()
+              ? ""
+              : `It has to download ${recognition.gigabytes()} for that first, once. `}
+            {reworks() ? "Generative AI then reworks it, in a layer you can turn off. " : ""}
             <a href="/privacy">Privacy</a>
           </span>
           <button onClick={() => answer(true)}>Write as I speak</button>
@@ -56,6 +69,9 @@ export function RecordingBar(props: { dictation: Dictation; signedIn: boolean })
             {props.signedIn && !writing() ? "Just stop" : "Stop"}
           </button>
         </div>
+      </Show>
+      <Show when={recorder() || transcribing().length > 0}>
+        <GettingReady states={recognition.states()} />
       </Show>
       <Show when={transcribing().length > 0}>
         <div class="preview-banner" role="status">
@@ -88,8 +104,8 @@ export function RecordingsSection(props: {
   blocked: boolean;
   signedIn: boolean;
 }) {
-  const { kept, names, expect, attempt, write, rework, add, sound, transcribing } = props.dictation;
-  const { live, writeLive, recognition } = props.dictation;
+  const { kept, attempt, write, rework, add, sound, transcribing } = props.dictation;
+  const { recognition } = props.dictation;
   const [playing, setPlaying] = createSignal<{ id: string; address: string }>();
   let picker: HTMLInputElement | undefined;
   let address: string | undefined;
@@ -208,16 +224,6 @@ export function RecordingsSection(props: {
         hidden
         onChange={(e) => choose(e.currentTarget)}
       />
-      <Show when={props.signedIn}>
-        <label>
-          <input
-            type="checkbox"
-            checked={live()}
-            onChange={(e) => writeLive(e.currentTarget.checked)}
-          />{" "}
-          Write as I speak
-        </label>
-      </Show>
       <details>
         <summary>Names to expect</summary>
         <textarea
@@ -225,19 +231,10 @@ export function RecordingsSection(props: {
           placeholder="Names and unusual words, one to a line"
           rows={4}
           spellcheck={false}
-          value={names()}
-          onInput={(e) => expect(e.currentTarget.value)}
+          value={recognition.names()}
+          onInput={(e) => recognition.expect(e.currentTarget.value)}
         />
       </details>
-      <Show when={props.signedIn}>
-        <RecognitionSettings
-          recognition={recognition}
-          names={names()}
-          recordings={kept()}
-          called={called}
-          sound={sound}
-        />
-      </Show>
       <p class="hint">
         {props.signedIn
           ? "Recordings are kept in your account."
@@ -247,6 +244,9 @@ export function RecordingsSection(props: {
           : sends(recognition.choices())
             ? "Writing as you speak sends the sound to ElevenLabs."
             : "They are transcribed in this browser."}{" "}
+        <Show when={props.signedIn}>
+          <a href="#account">Dictation settings</a>{" "}
+        </Show>
         <a href="/privacy">Privacy</a>
       </p>
     </section>

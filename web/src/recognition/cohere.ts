@@ -61,10 +61,8 @@ export class Cohere extends Runner {
     return id;
   }
 
-  /** It can't be told which names to expect. */
   protected async hear(
     sound: Int16Array,
-    _names: string,
     take: (token: number | undefined) => boolean,
   ): Promise<void> {
     const { values, frames } = features(sound);

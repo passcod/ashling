@@ -76,10 +76,8 @@ export class Parakeet extends Runner {
     return { decoder_out: decoder_out!, h: h_out!, c: c_out! };
   }
 
-  /** It can't be told which names to expect. */
   protected async hear(
     sound: Int16Array,
-    _names: string,
     take: (token: number | undefined) => boolean,
   ): Promise<void> {
     const { blank_token_id: blank, vocab_size: words, durations } = this.shape;

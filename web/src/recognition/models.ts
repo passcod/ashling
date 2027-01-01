@@ -17,14 +17,23 @@ export function sizeOf(model: Model): number {
   return model.files.reduce((sum, file) => sum + file.size, 0);
 }
 
-/** Whether a model tidies what was recognised, rather than recognising speech. */
-export function tidies({ name }: Model): boolean {
-  return name.startsWith("gemma-");
+const KINDS = { cohere: "Cohere Transcribe", parakeet: "Parakeet", gemma: "Gemma" };
+export type Kind = keyof typeof KINDS;
+
+/** What runs a model, by its name, or nothing for one that can't be run. */
+export function kindOf(name: string): Kind | undefined {
+  const kind = name.split("-")[0]!;
+  return kind in KINDS ? (kind as Kind) : undefined;
 }
 
-/** Whether a model can be told which names to expect. */
-export function takesNames(name: string): boolean {
-  return !name.startsWith("cohere-") && !name.startsWith("parakeet-");
+export function called(name: string): string {
+  const kind = kindOf(name);
+  return kind ? KINDS[kind] : name;
+}
+
+/** Whether a model changes what was recognised, rather than recognising speech. */
+export function tidies({ name }: Model): boolean {
+  return kindOf(name) === "gemma";
 }
 
 export interface Transcribed {
@@ -56,7 +65,6 @@ export type Asked =
       id: number;
       model: Model;
       sound: Int16Array<ArrayBuffer>;
-      names: string;
       /** Whether it can be left out when there's something else to do. */
       preview: boolean;
     }

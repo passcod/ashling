@@ -3,9 +3,8 @@ import * as ort from "onnxruntime-web/webgpu";
 import { RATE } from "../listening/sound.js";
 import { Gemma } from "../tidying/gemma.js";
 import { Cohere } from "./cohere.js";
-import { type Answered, type Asked, type Model, tidies } from "./models.js";
+import { type Answered, type Asked, type Model, kindOf, tidies } from "./models.js";
 import { Parakeet } from "./parakeet.js";
-import { Qwen } from "./qwen.js";
 import { Runner } from "./runner.js";
 import { clear, files, own } from "./store.js";
 
@@ -28,12 +27,6 @@ const jobs: Job[] = [];
 let working: Promise<void> | undefined;
 let loading: Promise<unknown> = Promise.resolve();
 
-/** What runs a model that recognises speech. */
-function kindOf({ name }: Model) {
-  if (name.startsWith("cohere-")) return Cohere;
-  return name.startsWith("parakeet-") ? Parakeet : Qwen;
-}
-
 function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -54,7 +47,7 @@ async function begin(model: Model, id: number): Promise<Loaded> {
   if (tidies(model)) {
     return Gemma.load(kept, (part) => tell({ id, part, parts: Gemma.parts }));
   }
-  const Kind = kindOf(model);
+  const Kind = kindOf(model.name) === "cohere" ? Cohere : Parakeet;
   return Kind.load(kept, (part) => tell({ id, part, parts: Kind.parts }));
 }
 
@@ -112,14 +105,13 @@ function run(job: Job): Promise<void> {
 }
 
 async function transcribe(job: Extract<Job, { ask: "transcribe" }>): Promise<void> {
-  const { id, model, sound, names, preview } = job;
+  const { id, model, sound, preview } = job;
   const runner = await load(model, id);
   if (!(runner instanceof Runner)) throw new Error(`${model.name} can't recognise speech.`);
   const began = performance.now();
   const length = (sound.length / RATE) * 1000;
   const text = await runner.transcribe(
     sound,
-    names,
     () => !preview || jobs.length === 0,
     (heard, samples) => {
       if (preview) return;

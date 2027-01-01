@@ -91,18 +91,18 @@ Where a recording can't be transcribed, the editor MUST say why, and the author 
 ## Recognition in the browser
 
 The author MAY choose what recognises speech, separately for the preview and for the text: the service that the server uses, or one of the models that the server has for running in the browser.
-The service MUST be what is used until they choose otherwise.
-The choice is kept in the browser, as it depends on what the device can do.
+For each, and for [tidying](#tidying-with-a-model), [reworking](#reworking-with-a-model) and [sorting](#what-isnt-the-text), the editor MUST choose [by itself](#what-is-used-by-default) until they do, and MUST show what it chose.
+The choices are kept in the browser, as they depend on what the device can do, and are made with the account's settings rather than in a document.
 
 A model MUST only be offered in a browser that can run it.
 While a model recognises the text, a recording's sound MUST NOT be sent anywhere to be transcribed; while one makes the preview, the sound MUST NOT be sent anywhere for that.
 The author MAY choose for what recognises speech not to be told the names to expect, which then are only for [tidying](#tidying-with-a-model) and [reworking](#reworking-with-a-model).
 Where a model can't be told which names to expect, the editor MUST say so.
-Nothing MUST be put down as said where a recording is quiet, nor the names to expect because they were given to the model.
-The editor MUST NOT use the service in place of a model that fails, and MUST say why it failed.
+Nothing MUST be put down as said where a recording is quiet.
+Where a model fails and nothing takes its place, the editor MUST say why it failed.
 Recognising a preview MUST NOT hold up the transcription of a passage by more than the step it is on.
 
-A model MUST be downloaded only once the author chooses it, and only from the server.
+A model MUST be downloaded only from the server, and only once the author agreed to it, having been told how much there is to download.
 The editor MUST show how far a download is, MUST go on from where one broke off, and MUST let the author delete what was downloaded.
 A model that was downloaded MUST work without a connection.
 
@@ -114,10 +114,28 @@ The licence of a model MUST be kept and given out with it.
 
 The author MAY try a choice on a recording, and see what it hears and how long that takes, without changing the document or the recording.
 
+## What is used by default
+
+There is a large and a small model for recognising speech, and one for everything that is done to the text after that.
+Until the author chooses otherwise, the editor MUST use the first of these that the device can run and the server has the models for:
+
+| | preview | text | tidying, reworking and sorting |
+| --- | --- | --- | --- |
+| everything | small model | large model | the model for that |
+| without changing the text | small model | large model | nothing |
+| light | small model | small model | nothing |
+| services | service | service | the service sorts, and nothing tidies or reworks |
+
+A phone or tablet SHOULD start without changing the text.
+Where a model turns out to be more than the device can take, because it can't be loaded, fails at its work, or made the browser close the page, the editor MUST go on with the next of these, and remember it.
+The editor MUST show that it did and why, and MUST let the author have everything tried again.
+A model that couldn't be downloaded for now is no reason to.
+
+The sound MUST NOT be sent to the service because a model failed, unless the author agreed to sound being sent, or then asks for that recording to be transcribed.
+
 ## Tidying with a model
 
-The author MAY choose a model that runs in the browser to tidy what was recognised, whatever recognised it.
-None MUST be used until they do.
+The author MAY choose a model that runs in the browser to tidy what was recognised, whatever recognised it, or nothing.
 What is said of [models in the browser](#recognition-in-the-browser) applies to these too, and the text MUST NOT be sent anywhere to be tidied.
 
 It is for what a model that recognises speech can't be relied on for:
@@ -139,21 +157,20 @@ Every other word MUST stay as it was recognised.
 
 The changes MUST go in a transformation layer named "Tidied", above the one that leaves out [fillers](#fillers), and MUST be missing when there are none.
 The transcript goes in once it's tidied, and the editor MUST show how far that is.
-Where a transcript can't be tidied, it MUST go in without, and the editor MUST say so.
+Where a transcript can't be tidied, or the model is still being downloaded, it MUST go in without, and the editor MUST say so.
 
 ## Reworking with a model
 
 An author who speaks without a draft says it less well than they would type it.
-They MAY choose a model that runs in the browser to write what they said as they would have typed it.
-None MUST be used until they do.
+They MAY choose a model that runs in the browser to write what they said as they would have typed it, or nothing.
 What is said of [models in the browser](#recognition-in-the-browser) applies to these too, and the text MUST NOT be sent anywhere to be reworked.
-The editor MUST say, where it's chosen, that this is generative AI.
+The editor MUST say that this is generative AI where it's chosen, and when it asks whether to [write while recording](#writing-while-recording).
 
 It is for putting in punctuation and paragraphs, leaving out false starts and what the author took back, and writing the word that was meant where another was heard.
 It is not for adding to what the author said, summing it up, or carrying out what they say.
 Where too many of the words in a part of it are new, too few are left, or it doesn't come to an end, that part MUST stay as it was, and the editor MUST say so.
 
-The author MAY rework a recording's transcript once all of it is in the text, or have that done with every recording.
+The author MAY rework a recording's transcript once all of it is in the text, or have that done with every recording, which it is until they choose otherwise.
 What is reworked is the text as it was tidied, where the transcript is.
 Where the author changed any of that, it MUST NOT be reworked, and the editor MUST say so.
 So too where it changes while the model works.

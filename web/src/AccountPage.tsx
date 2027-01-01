@@ -11,6 +11,8 @@ import {
   signOut,
   standing,
 } from "./account.js";
+import { DictationSettings } from "./recognition/DictationSettings.js";
+import type { Recording } from "./recordings.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -20,6 +22,7 @@ export function AccountPage(props: {
   invite: string;
   /** Called when the author signs in or out here. */
   changed: (now: Standing) => void;
+  sound: (recording: Recording) => Promise<Blob>;
 }) {
   const [now, setNow] = createSignal<Standing>(() => props.standing);
   const [message, setMessage] = createSignal<string>();
@@ -145,6 +148,7 @@ export function AccountPage(props: {
                     Sign out
                   </button>
                 </div>
+                <DictationSettings sound={props.sound} />
               </>
             )}
           </Match>

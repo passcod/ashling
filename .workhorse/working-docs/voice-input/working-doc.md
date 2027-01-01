@@ -142,8 +142,9 @@ Left for later: speaking into the phone while writing on the computer. Only one 
 
 ## Recognition on the author's own device
 
-An experiment, for finding out whether a model that runs in the browser is good enough.
-It has Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2 (Apache 2.0), and Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), all open, and lets the author mix them with ElevenLabs.
+This began as an experiment, for finding out whether a model that runs in the browser is good enough, with Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2 (Apache 2.0), and Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), all open.
+It is: Parakeet for the preview, Cohere for the text and Gemma for the rest are what is used [by default](../../specs/voice/dictation.md#what-is-used-by-default), and the Qwens and Odesa are gone.
+On the author's desktop, the preview is instant and nearly complete, and the text follows a couple of seconds after stopping.
 
 | Model | To download | Word errors on 73 clips of LibriSpeech, in Chrome, as published |
 | --- | --- | --- |
@@ -157,7 +158,7 @@ It has Qwen3-ASR in two sizes, Odesa 1 Mini, and Cohere Transcribe 2 (Apache 2.0
 - They give no times or probabilities for words.
 - Cohere's can be asked to leave in fillers and repeats, and is. It can't be told which names to expect.
 - Parakeet is there for lighter use, and for the preview while Cohere's does the text. It can't be told names either. It hasn't been tried on the author's recording.
-- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: the result is published as a [release](https://github.com/passcod/ashling/releases/tag/odesa-1-mini-onnx-1), and is there to choose. Ishiki's are 13 and 34 billion parameters.
+- Other open models lead the rankings, but none can be had for a browser. Odesa 1 Mini is a Qwen3-ASR 1.7B trained further, so its weights can go in the browser build of that one: the result is published as a [release](https://github.com/passcod/ashling/releases/tag/odesa-1-mini-onnx-1). Ishiki's are 13 and 34 billion parameters.
 
 On the author's recording, compared with ElevenLabs once fillers are left out of both:
 
@@ -211,7 +212,7 @@ Tried on 86 made-up sentences, 38 of them not story, with the weights as publish
 - Strands Decider is a decision model made of the same Gemma (Apache 2.0). It reads the text in both directions, which the browser build of Gemma doesn't: without that, it took 8 sentences of story for something else.
 - Both fail in the safer direction. Most of what they miss are questions and asides about the story that could be narration, and wording said again.
 - Luna hasn't been tried on these sentences, so the numbers can't be compared with its.
-- It can be chosen now, with plain Gemma. The question repeats the sentence, and a note is taken to be a little likelier right after another.
+- It is done now, with plain Gemma. The question repeats the sentence, and a note is taken to be a little likelier right after another.
 - The 4-bit weights that the browser runs are less sure than the published ones, which those numbers are for. With 37 more sentences, and the same question and examples, 99 of 123 went in the right layer with the published weights, and 86 with the 4-bit ones.
 - With more examples and settings chosen for the 4-bit weights, that is 92. It takes 2 of 75 sentences of story for something else, and misses 17 of 48. Settings chosen without the dictation they're tried on also give 92, but take 4 for something else.
 - Anything tried here from now on should be tried with the weights that the browser runs.
@@ -249,6 +250,7 @@ Where this should go, if it becomes more than an experiment:
 - What the browser can recognise and tidy itself, it does, without the author choosing models.
 - Where it can't, nothing is sent to another company unless the author agreed to that. Without it, the recording is still made and kept, and can be transcribed on another of their devices that can, as recordings are in their account.
 - Names to expect may only be for the tidying, for every recogniser, as Cohere's can't be told them. For now that is a choice, to see what ElevenLabs loses by it.
+- On a powerful phone, Parakeet and Cohere work well without Gemma.
 - On the author's phone, a Galaxy S21, the tab crashed after the first few words with Cohere's, which did run there in a native app. Two models at once need the memory of both.
 
 If they are good enough, but too slow or too large for a browser:

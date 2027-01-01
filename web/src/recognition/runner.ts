@@ -88,7 +88,6 @@ export abstract class Runner {
    */
   async transcribe(
     sound: Int16Array<ArrayBuffer>,
-    names: string,
     wanted: () => boolean,
     heard: (text: string, through: number) => void,
   ): Promise<string | undefined> {
@@ -108,19 +107,18 @@ export abstract class Runner {
       const written: number[] = [];
       let unwanted = false;
       // oxlint-disable-next-line no-await-in-loop -- there's only one graphics processor
-      await this.hear(piece, names, (token) => {
+      await this.hear(piece, (token) => {
         unwanted = !wanted();
         if (unwanted) return false;
         if (token === undefined) return true;
         written.push(token);
-        if (written.length % TELL === 0)
-          heard(joined(this.cleaned(this.decode(written), names)), through);
+        if (written.length % TELL === 0) heard(joined(this.decode(written)), through);
         const stuck = repeated(written);
         written.length -= stuck;
         return stuck === 0 && written.length < most;
       });
       if (unwanted) return undefined;
-      texts.push(this.cleaned(this.decode(written), names));
+      texts.push(this.decode(written));
       through += part.length;
       heard(joined(), through);
     }
@@ -133,14 +131,8 @@ export abstract class Runner {
    */
   protected abstract hear(
     sound: Int16Array,
-    names: string,
     take: (token: number | undefined) => boolean,
   ): Promise<void>;
-
-  /** What was heard, without what the model made of anything else than the sound. */
-  protected cleaned(text: string, _names: string): string {
-    return text;
-  }
 
   private decode(tokens: number[]): string {
     if (tokens.length === 0) return "";

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use ashling_core::AsideKind;
-use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Sources, Transcriber};
+use ashling_server::{Accounts, Helpers, Passage, Sort, Sorter, Transcriber};
 use axum::{
 	Router,
 	body::Body,
@@ -979,10 +979,7 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("port");
 	let address = format!("http://{}", listener.local_addr().expect("address"));
 	tokio::spawn(async move { axum::serve(listener, source).await });
-	let sources = Sources {
-		hugging_face: Url::parse(&address).expect("address"),
-		github: Url::parse(&address).expect("address"),
-	};
+	let source = Url::parse(&address).expect("address");
 
 	let server = Server::new();
 	let mut device = Device::new();
@@ -992,36 +989,26 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	let none = device.ask(&server, "GET", "/api/models", json!({})).await;
 	assert_eq!(none.body, json!([]));
 
-	server
-		.accounts
-		.fetch_models(&sources)
-		.await
-		.expect("models");
+	server.accounts.fetch_models(&source).await.expect("models");
 	let first = asked.lock().expect("lock").len();
-	server
-		.accounts
-		.fetch_models(&sources)
-		.await
-		.expect("models");
+	server.accounts.fetch_models(&source).await.expect("models");
 	assert_eq!(asked.lock().expect("lock").len(), first);
-	let released = "/passcod/ashling/releases/download/odesa-1-mini-onnx-1/lm.model.onnx.data";
-	assert!(asked.lock().expect("lock").iter().any(|a| a == released));
 
 	let offered = device.ask(&server, "GET", "/api/models", json!({})).await;
-	assert_eq!(offered.body.as_array().expect("models").len(), 6);
+	assert_eq!(offered.body.as_array().expect("models").len(), 3);
 	let model = &offered.body[0];
 	let folder = format!(
 		"{}/{}",
 		model["name"].as_str().expect("name"),
 		model["version"].as_str().expect("version")
 	);
-	let path = format!("{folder}/lm/model.onnx.data");
+	let path = format!("{folder}/encoder.onnx.data");
 	let (status, headers, whole) = model_file(&server, &device, &path, None).await;
 	assert_eq!(status, StatusCode::OK);
 	assert_eq!(headers[header::CONTENT_LENGTH], whole.len().to_string());
-	assert!(whole.ends_with(b"/lm/model.onnx.data"));
+	assert!(whole.ends_with(b"/encoder.onnx.data"));
 	let files = model["files"].as_array().expect("files");
-	assert!(files.contains(&json!({ "name": "lm/model.onnx.data", "size": whole.len() })));
+	assert!(files.contains(&json!({ "name": "encoder.onnx.data", "size": whole.len() })));
 
 	let (status, headers, rest) = model_file(&server, &device, &path, Some("bytes=10-")).await;
 	assert_eq!(status, StatusCode::PARTIAL_CONTENT);
@@ -1035,7 +1022,7 @@ async fn models_are_fetched_once_and_given_to_those_signed_in() {
 	for other in [
 		format!("{folder}/README.md"),
 		format!("{folder}/..%2F..%2F..%2Faccounts"),
-		"qwen3-asr-0.6b/other/LICENSE".to_owned(),
+		format!("{}/other/LICENSE", model["name"].as_str().expect("name")),
 	] {
 		let (status, ..) = model_file(&server, &device, &other, None).await;
 		assert_eq!(status, StatusCode::NOT_FOUND, "{other}");
