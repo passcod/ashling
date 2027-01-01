@@ -22,6 +22,11 @@ export function tidies({ name }: Model): boolean {
   return name.startsWith("gemma-");
 }
 
+/** Whether a model can be told which names to expect. */
+export function takesNames(name: string): boolean {
+  return !name.startsWith("cohere-") && !name.startsWith("parakeet-");
+}
+
 export interface Transcribed {
   text: string;
   /** How long it took, and how long the sound was, in milliseconds. */

@@ -1,7 +1,7 @@
 import type { Tokenizer } from "@huggingface/tokenizers";
 import type { InferenceSession, Tensor } from "onnxruntime-web/webgpu";
 import * as ort from "onnxruntime-web/webgpu";
-import { features } from "./cohere-features.js";
+import { features } from "./nemo-features.js";
 import { Runner, json, session, tokenizer } from "./runner.js";
 import { BANDS } from "./spectrum.js";
 import type { Files } from "./store.js";

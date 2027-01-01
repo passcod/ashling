@@ -14,7 +14,7 @@ export interface Features {
   frames: number;
 }
 
-/** What Cohere Transcribe hears of sound, at `RATE`: each band compared with its usual loudness. */
+/** What Cohere Transcribe and Parakeet hear of sound, at `RATE`: each band compared with its usual loudness. */
 export function features(sound: Int16Array): Features {
   const frames = Math.floor(sound.length / HOP);
   const values = new Float32Array(frames * BANDS);

@@ -56,7 +56,7 @@ struct Published {
 	licence: Option<&'static str>,
 }
 
-const PUBLISHED: [Published; 5] = [
+const PUBLISHED: [Published; 6] = [
 	Published {
 		name: "qwen3-asr-0.6b",
 		source: Source::HuggingFace("danyalmalik/Qwen3-ASR-0.6B-ONNX-WebGPU"),
@@ -83,6 +83,13 @@ const PUBLISHED: [Published; 5] = [
 		source: Source::HuggingFace("danyalmalik/Cohere-Transcribe-2-ONNX-WebGPU"),
 		version: "7a19d44abc48dff23bbb90e75f784c6ca5c517ab",
 		files: COHERE,
+		licence: None,
+	},
+	Published {
+		name: "parakeet-tdt-0.6b-v3",
+		source: Source::HuggingFace("danyalmalik/Parakeet-TDT-0.6B-v3-ONNX-WebGPU"),
+		version: "f79bb879d8f7dc0b60bab3682fe35d4ae7a90509",
+		files: PARAKEET,
 		licence: None,
 	},
 	Published {
@@ -113,6 +120,16 @@ const COHERE: &[&str] = &[
 	"encoder.onnx",
 	"decoder.onnx",
 	"encoder.onnx.data",
+];
+
+const PARAKEET: &[&str] = &[
+	LICENCE,
+	"config.json",
+	"tokenizer_config.json",
+	"tokenizer.json",
+	"encoder.onnx",
+	"decoder.onnx",
+	"joint.onnx",
 ];
 
 /// Only what writes, without what sees and hears.

@@ -4,7 +4,7 @@ import { samplesOf } from "../listening/sound.js";
 import { withoutFillers } from "../pkg/ashling_wasm.js";
 import type { Recording } from "../recordings.js";
 import { NONE, SERVICE } from "./choices.js";
-import { type Model, sizeOf, tidies } from "./models.js";
+import { type Model, sizeOf, takesNames, tidies } from "./models.js";
 import type { Recognition } from "./recognition.js";
 import { RecognitionProgress, ChangingProgress } from "./RecognitionProgress.js";
 
@@ -91,6 +91,9 @@ export function RecognitionSettings(props: {
       [choices().preview, choices().text],
     ),
   ];
+
+  const untold = () =>
+    [...new Set([choices().preview, choices().text])].filter((name) => !takesNames(name));
 
   const attempt = async (action: () => Promise<void>) => {
     setTrouble(undefined);
@@ -230,14 +233,9 @@ export function RecognitionSettings(props: {
           Nothing uses your names to expect then. Tidying and reworking do, if you choose them.
         </p>
       </Show>
-      <Show
-        when={
-          choices().hint &&
-          [choices().preview, choices().text].some((name) => name.startsWith("cohere-"))
-        }
-      >
-        <p class="hint">Cohere's model can't be told which names to expect.</p>
-      </Show>
+      <For each={choices().hint ? untold() : []}>
+        {(name) => <p class="hint">{name} can't be told which names to expect.</p>}
+      </For>
       <Show when={models().length === 0}>
         <p class="hint">This browser can't run a model itself, or the server doesn't have any.</p>
       </Show>

@@ -39,21 +39,29 @@ export async function tokenizer(files: Files): Promise<Tokenizer> {
   return new Tokenizer(tokens as object, config as object);
 }
 
-/** Loads a part of a model on the graphics processor, with the weights beside it if it has any. */
+/**
+ * Loads a part of a model, on the graphics processor unless it's better off without, with the
+ * weights beside it if it has any.
+ */
 export async function session(
   files: Files,
   name: string,
-  { weights, stays = [] }: { weights?: string; stays?: string[] } = {},
+  {
+    on = "webgpu",
+    weights,
+    stays = [],
+  }: { on?: "webgpu" | "wasm"; weights?: string; stays?: string[] } = {},
 ): Promise<InferenceSession> {
   const graph = new Uint8Array(await (await files(name)).arrayBuffer());
   const loaded = await ort.InferenceSession.create(graph, {
-    executionProviders: ["webgpu"],
+    executionProviders: [on],
     externalData: weights
       ? [{ path: weights.slice(weights.lastIndexOf("/") + 1), data: await files(weights) }]
       : [],
     // What isn't read here needn't leave the graphics processor.
     preferredOutputLocation: Object.fromEntries(stays.map((output) => [output, "gpu-buffer"])),
   });
+  if (on === "wasm") return loaded;
   // There's only a device once something is loaded on it.
   keepAwake((await ort.env.webgpu.device) as Parameters<typeof keepAwake>[0]);
   return loaded;
